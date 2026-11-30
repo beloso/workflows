@@ -21,5 +21,5 @@
 ## Checklist
 
 - [ ] Docs updated (`docs/<name>.md` and the README table) if inputs or outputs changed
-- [ ] Label set: `breaking`, `feature` or `fix`
+- [ ] Exactly one type label set (`feature`, `fix`, `docs`, `ci`, `chore`, `refactor` or `test`, matching the title type), plus `breaking` if the title has `!`
 - [ ] Third-party actions pinned by full SHA with a version comment

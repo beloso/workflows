@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate a PR title as a Conventional Commit (decision #16).
+# Validate a PR title as a Conventional Commit and its labels (decision #16).
 # Usage: pr-title.sh <title> <comma-separated-labels>
 set -u
 
@@ -19,6 +19,7 @@ done
 
 re='^(feat|fix|docs|ci|chore|refactor|test)(\(([^()[:space:]]+)\))?(!)?: (.+)$'
 [[ "$title" =~ $re ]] || fail "title '$title' does not match 'type(scope)?!?: subject' with type one of feat, fix, docs, ci, chore, refactor, test"
+type="${BASH_REMATCH[1]}"
 bang="${BASH_REMATCH[4]}"
 subject="${BASH_REMATCH[5]}"
 
@@ -38,14 +39,32 @@ case "$lower" in
     fail "subject must be imperative; '$first' is third-person (use e.g. 'add', not 'adds')" ;;
 esac
 
-[ "$revert" = false ] || { echo "pr-title: ok (revert of a valid title)"; exit 0; }
+# Labels: exactly one type label, matching the title's type (feat -> feature, the other
+# types share their name). `breaking` is separate and goes on top of the type label.
+want_label="$type"
+[ "$type" != feat ] || want_label=feature
 
 has_breaking=false
+type_labels=()
 IFS=',' read -r -a arr <<< "$labels"
 for l in "${arr[@]}"; do
   l="${l#"${l%%[![:space:]]*}"}"; l="${l%"${l##*[![:space:]]}"}"
-  [ "$l" = breaking ] && has_breaking=true
+  case "$l" in
+    breaking) has_breaking=true ;;
+    feature|fix|docs|ci|chore|refactor|test) type_labels+=("$l") ;;
+  esac
 done
+
+if [ "${#type_labels[@]}" -eq 0 ]; then
+  fail "PR has no type label; add '$want_label' to match the title type '$type'"
+elif [ "${#type_labels[@]}" -gt 1 ]; then
+  fail "PR has ${#type_labels[@]} type labels (${type_labels[*]}); keep only '$want_label', the label matching the title type '$type'"
+elif [ "${type_labels[0]}" != "$want_label" ]; then
+  fail "label '${type_labels[0]}' does not match the title type '$type'; use the label '$want_label' or change the title type"
+fi
+
+# A revert has no place for `!` (it restores earlier behaviour): the breaking rule does not apply.
+[ "$revert" = false ] || { echo "pr-title: ok (revert of a valid title)"; exit 0; }
 
 if [ -n "$bang" ] && [ "$has_breaking" = false ]; then
   fail "title has '!' but the PR lacks the 'breaking' label; add the label or drop the '!'"
