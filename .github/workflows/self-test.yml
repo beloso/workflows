@@ -73,6 +73,45 @@ jobs:
       - name: Run script tests
         run: bash tests/run.sh
 
+  pin-check-pass:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pin-check
+        with:
+          path: tests/fixtures/pin-check/pinned
+      - uses: ./.github/actions/pin-check
+        with:
+          path: tests/fixtures/pin-check/local
+      - name: Real tree passes
+        uses: ./.github/actions/pin-check
+
+  pin-check-fail:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/pin-check
+        with:
+          path: tests/fixtures/pin-check/unpinned
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
   # Add case jobs above this line.
 
   # Aggregate job: the one required check. Keep the name `self-test` and list every
@@ -80,7 +119,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts]
+    needs: [scripts, pin-check-pass, pin-check-fail]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
