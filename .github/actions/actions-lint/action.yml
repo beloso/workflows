@@ -1,0 +1,28 @@
+name: actions-lint
+description: Lint GitHub Actions workflows with actionlint (sha256-verified install), then fail on unpinned third-party actions with pin-check.
+inputs:
+  path:
+    description: Repository root to lint; workflows are read from <path>/.github/workflows and pins from <path>/.github.
+    required: false
+    default: "."
+  self-repo:
+    description: owner/repo whose own refs (release-managed, e.g. @main) pin-check exempts.
+    required: false
+    default: beloso/workflows
+runs:
+  using: composite
+  steps:
+    - name: Install actionlint
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-actionlint.sh"
+
+    # pin-check is run by path rather than `uses: ../pin-check`: a composite action cannot
+    # reliably `uses:` a sibling by local path for remote callers (local paths resolve
+    # against the caller's workspace). $GITHUB_ACTION_PATH is this action's own checkout,
+    # so the sibling script is the same repo at the same ref as this action.
+    - name: Run actionlint and pin-check
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        SELF_REPO: ${{ inputs.self-repo }}
+      run: bash "$GITHUB_ACTION_PATH/actions-lint.sh" "$INPUT_PATH"

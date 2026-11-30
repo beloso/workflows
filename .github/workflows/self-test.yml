@@ -156,6 +156,49 @@ jobs:
             exit 1
           fi
 
+  actions-lint-pass:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/actions-lint
+        with:
+          path: tests/fixtures/actions-lint/pass-clean
+      - name: Real tree passes
+        uses: ./.github/actions/actions-lint
+
+  actions-lint-fail-unpinned:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/actions-lint
+        with:
+          path: tests/fixtures/actions-lint/fail-unpinned
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  # Wrapper case: the workflow calls its action at @main, so it runs only after merge.
+  actions-lint-wrapper:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/actions-lint.yml
+    permissions:
+      contents: read
+
   # Add case jobs above this line.
 
   # Aggregate job: the one required check. Keep the name `self-test` and list every
@@ -163,7 +206,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail]
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

@@ -6,6 +6,7 @@ Reusable GitHub Actions workflows, composite actions and caller templates, share
 
 | Name | Purpose | Permissions | Docs |
 | --- | --- | --- | --- |
+| `actions-lint` (workflow, action) | `actionlint` (sha256-verified) then `pin-check` | `contents: read` | [docs/actions-lint.md](docs/actions-lint.md) |
 | `pin-check` (action) | Fail on third-party `uses:` not pinned to a full SHA | `contents: read` | [docs/pin-check.md](docs/pin-check.md) |
 
 Each entry has a `docs/<name>.md` with inputs, secrets, outputs, permissions, a copy-paste caller snippet and breaking-change notes.
