@@ -392,6 +392,45 @@ jobs:
             exit 1
           fi
 
+  gitleaks-report:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/gitleaks
+        with:
+          scope: full
+          path: ${{ runner.temp }}/hist
+          report-path: ${{ runner.temp }}/report.json
+      - name: Assert the scan failed and the report has the finding but not the secret value
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the leak to fail the scan, outcome was '$OUTCOME'"
+            exit 1
+          fi
+          grep -q '"RuleID"' "$RUNNER_TEMP/report.json" || { echo "::error::report has no finding"; exit 1; }
+          secret="AKIA""QYLPMN5HHHFP""ZAM2"
+          if grep -q "$secret" "$RUNNER_TEMP/report.json"; then
+            echo "::error::the report contains the secret value"
+            exit 1
+          fi
+
+  gitleaks-wrapper:
+    # Calls the action remotely (@main), so it only runs after merge. This repo is clean.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/gitleaks.yml
+    permissions:
+      contents: read
+
   # Add case jobs above this line.
 
   # Aggregate job: the one required check. Keep the name `self-test` and list every
@@ -399,7 +438,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, wiki-check-wrapper, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper, gitleaks-full-leak, gitleaks-config-allowlist, gitleaks-baseline, gitleaks-bad-scope]
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, wiki-check-wrapper, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper, gitleaks-full-leak, gitleaks-config-allowlist, gitleaks-baseline, gitleaks-bad-scope, gitleaks-report, gitleaks-wrapper]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

@@ -36,7 +36,7 @@ run_env() {
     # shellcheck source=/dev/null
     source "$script"
     unset GITLEAKS_BASE GITLEAKS_HEAD GITLEAKS_SCOPE GITLEAKS_EVENT_NAME GITLEAKS_PR_BASE \
-      GITLEAKS_PR_HEAD GITLEAKS_PUSH_BEFORE GITLEAKS_PUSH_AFTER GITLEAKS_CONFIG_PATH GITLEAKS_BASELINE_PATH
+      GITLEAKS_PR_HEAD GITLEAKS_PUSH_BEFORE GITLEAKS_PUSH_AFTER GITLEAKS_CONFIG_PATH GITLEAKS_BASELINE_PATH GITLEAKS_REPORT_PATH GITLEAKS_REPORT_FORMAT
     export GITLEAKS_REPO_PATH="$repo" GITHUB_STEP_SUMMARY="$work/summary.md"
     for kv in "$@"; do export "${kv?}"; done
     main
@@ -99,6 +99,17 @@ fp="$(grep -o '"Fingerprint": *"[^"]*"' "$work/base.json" | head -1 | cut -d'"' 
 printf '%s\n' "$fp" >"$work/hist/.gitleaksignore"
 run_env "$work/hist" GITLEAKS_SCOPE=full; check ".gitleaksignore fingerprint passes" 0 $?
 rm "$work/hist/.gitleaksignore"
+
+# Report: always redacted, written on leaks and on clean runs, json by default, sarif on request.
+secret="AKIA""QYLPMN5HHHFP""ZAM2"
+run_env "$work/hist" GITLEAKS_SCOPE=full "GITLEAKS_REPORT_PATH=$work/r.json"; check "report run on a leak fails" 1 $?
+grep -q '"RuleID"' "$work/r.json" || { echo "  FAIL json report has no finding"; fail=1; }
+! grep -rq "$secret" "$work/r.json" || { echo "  FAIL secret value in json report"; fail=1; }
+run_env "$work/hist" GITLEAKS_SCOPE=full "GITLEAKS_REPORT_PATH=$work/r.sarif" GITLEAKS_REPORT_FORMAT=sarif; check "sarif report run fails on a leak" 1 $?
+grep -q '"version"' "$work/r.sarif" || { echo "  FAIL sarif report malformed"; fail=1; }
+! grep -rq "$secret" "$work/r.sarif" || { echo "  FAIL secret value in sarif report"; fail=1; }
+run_main "$work/clean" "$cb" "$ch" "GITLEAKS_REPORT_PATH='$work/clean.json'"; check "report run on clean passes" 0 $?
+test -s "$work/clean.json" || { echo "  FAIL no report on a clean run"; fail=1; }
 fi
 
 # Tamper: no test binary, a fake tarball served by an overridden download_asset, and the
