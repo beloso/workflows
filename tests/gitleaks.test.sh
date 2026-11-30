@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Tests for .github/actions/gitleaks/gitleaks.sh over generated fixture repos.
 # Needs a gitleaks binary: GITLEAKS_TEST_BIN (test-only), else the one on PATH.
+# Each run_main/run_env call sets its inputs inside a subshell on purpose.
+# shellcheck disable=SC2030,SC2031
 set -uo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,6 +29,20 @@ run_main() {
   ) >"$work/out.log" 2>&1
 }
 
+# run_env <repo> <VAR=value>...: runs main with only those inputs set (scope, event, config...)
+run_env() {
+  local repo="$1"; shift
+  (
+    # shellcheck source=/dev/null
+    source "$script"
+    unset GITLEAKS_BASE GITLEAKS_HEAD GITLEAKS_SCOPE GITLEAKS_EVENT_NAME GITLEAKS_PR_BASE \
+      GITLEAKS_PR_HEAD GITLEAKS_PUSH_BEFORE GITLEAKS_PUSH_AFTER GITLEAKS_CONFIG_PATH GITLEAKS_BASELINE_PATH
+    export GITLEAKS_REPO_PATH="$repo" GITHUB_STEP_SUMMARY="$work/summary.md"
+    for kv in "$@"; do export "${kv?}"; done
+    main
+  ) >"$work/out.log" 2>&1
+}
+
 have_bin=0
 [ -x "$bin" ] && have_bin=1
 [ "$have_bin" = 1 ] || echo "  note: no gitleaks binary (set GITLEAKS_TEST_BIN): scan cases skipped; CI runs them"
@@ -48,6 +64,41 @@ if grep -q "QYLPMN5HHHFPZAM2" "$work/out.log" "$work/summary.md"; then echo "  F
 : >"$work/summary.md"
 run_main "$work/leak" "0000000000000000000000000000000000000000" "$lh"; check "bad base is a scan error" 2 $?
 grep -q "scan error" "$work/summary.md" || { echo "  FAIL error summary"; fail=1; }
+
+# Scope: a leak buried in an old commit, with a clean range on top.
+read -r hb hh < <(bash "$make" "$work/hist" history)
+zero="0000000000000000000000000000000000000000"
+: >"$work/summary.md"
+run_env "$work/hist" "GITLEAKS_BASE=$hb" "GITLEAKS_HEAD=$hh"; check "range ignores the old leak" 0 $?
+run_env "$work/hist" "GITLEAKS_BASE=$hb" "GITLEAKS_HEAD=$hh" GITLEAKS_SCOPE=full; check "scope full finds the old leak" 1 $?
+run_env "$work/hist" GITLEAKS_EVENT_NAME=schedule; check "auto + schedule scans everything" 1 $?
+run_env "$work/hist" GITLEAKS_EVENT_NAME=workflow_dispatch; check "auto + dispatch scans everything" 1 $?
+run_env "$work/hist" GITLEAKS_EVENT_NAME=pull_request "GITLEAKS_PR_BASE=$hb" "GITLEAKS_PR_HEAD=$hh"; check "auto + PR scans base..head" 0 $?
+run_env "$work/hist" GITLEAKS_EVENT_NAME=push "GITLEAKS_PUSH_BEFORE=$hb" "GITLEAKS_PUSH_AFTER=$hh"; check "auto + push scans before..after" 0 $?
+: >"$work/summary.md"
+run_env "$work/hist" GITLEAKS_EVENT_NAME=push "GITLEAKS_PUSH_BEFORE=$zero" "GITLEAKS_PUSH_AFTER=$hh"; check "push of a new branch falls back to full" 1 $?
+grep -q "new branch" "$work/summary.md" || { echo "  FAIL new-branch fallback not announced"; fail=1; }
+run_env "$work/hist" GITLEAKS_SCOPE=range GITLEAKS_EVENT_NAME=schedule; check "range without a range is a scan error" 2 $?
+: >"$work/summary.md"
+run_env "$work/hist" GITLEAKS_SCOPE=bogus "GITLEAKS_BASE=$hb" "GITLEAKS_HEAD=$hh"; check "unknown scope fails" 2 $?
+grep -q "unknown scope 'bogus'" "$work/out.log" "$work/summary.md" || { echo "  FAIL unknown scope message"; fail=1; }
+run_env "$work/hist" GITLEAKS_SCOPE=full "GITLEAKS_BASE=$zero" "GITLEAKS_HEAD=$hh"; check "full does not need a valid range" 1 $?
+
+# Config, ignore file and baseline, all aimed at the full-history leak. The allowlist
+# regex is assembled here so the secret is never committed.
+secret="AKIA""QYLPMN5HHHFP""ZAM2"
+printf '[extend]\nuseDefault = true\n[[allowlists]]\nregexes = ["%s"]\n' "$secret" >"$work/allow.toml"
+run_env "$work/hist" GITLEAKS_SCOPE=full "GITLEAKS_CONFIG_PATH=$work/allow.toml"; check "config-path allowlist passes" 0 $?
+cp "$work/allow.toml" "$work/hist/.gitleaks.toml"
+run_env "$work/hist" GITLEAKS_SCOPE=full; check "caller .gitleaks.toml is auto-detected" 0 $?
+rm "$work/hist/.gitleaks.toml"
+run_env "$work/hist" GITLEAKS_SCOPE=full; check "without it the leak is back" 1 $?
+"$bin" git --report-format json --report-path "$work/base.json" --redact --no-banner "$work/hist" >/dev/null 2>&1
+run_env "$work/hist" GITLEAKS_SCOPE=full "GITLEAKS_BASELINE_PATH=$work/base.json"; check "baseline with the finding passes" 0 $?
+fp="$(grep -o '"Fingerprint": *"[^"]*"' "$work/base.json" | head -1 | cut -d'"' -f4)"
+printf '%s\n' "$fp" >"$work/hist/.gitleaksignore"
+run_env "$work/hist" GITLEAKS_SCOPE=full; check ".gitleaksignore fingerprint passes" 0 $?
+rm "$work/hist/.gitleaksignore"
 fi
 
 # Tamper: no test binary, a fake tarball served by an overridden download_asset, and the

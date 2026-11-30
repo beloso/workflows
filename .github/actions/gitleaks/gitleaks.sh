@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
-# Download a pinned gitleaks, verify its sha256, scan base..head, write a step summary.
+# Download a pinned gitleaks, verify its sha256, scan a range or the full history, write
+# a step summary.
 #
 # Run directly (the action does) it calls `main`. Sourced (tests do), it only defines
 # functions, so a test can replace `expected_sha256` or `download_asset` after sourcing
 # and then call `main`: that is the seam for the tamper test, there is no user-facing
 # way to change the expected hash.
 #
-# Inputs (env): GITLEAKS_BASE, GITLEAKS_HEAD, GITLEAKS_REPO_PATH (default .),
+# Inputs (env): GITLEAKS_SCOPE (auto|range|full, default auto), GITLEAKS_BASE and
+#   GITLEAKS_HEAD (explicit range), GITLEAKS_EVENT_NAME, GITLEAKS_PR_BASE/_PR_HEAD,
+#   GITLEAKS_PUSH_BEFORE/_PUSH_AFTER (event values, used when no explicit range),
+#   GITLEAKS_CONFIG_PATH (--config; empty: gitleaks reads <repo>/.gitleaks.toml),
+#   GITLEAKS_BASELINE_PATH (--baseline-path), GITLEAKS_REPO_PATH (default .),
 #   RUNNER_ARCH_NAME (X64 or ARM64, from runner.arch).
+# <repo>/.gitleaksignore is read by gitleaks itself.
 # TEST-ONLY env: GITLEAKS_TEST_BIN, path of an installed gitleaks to use instead of
 #   downloading (skips download and checksum; for local tests, never set in CI).
-# Exit codes: 0 clean, 1 leaks found, 2 scan error, 3 checksum mismatch or download failure.
+# Exit codes: 0 clean, 1 leaks found, 2 scan error (incl. bad scope), 3 checksum mismatch or download failure.
 set -uo pipefail
 
 GITLEAKS_VERSION="8.30.1"
@@ -67,11 +73,60 @@ summary() {
   fi
 }
 
+# resolve_scope: sets SCOPE_MODE (range|full), SCOPE_BASE, SCOPE_HEAD and SCOPE_NOTE from
+# the inputs. Returns 2 with SCOPE_NOTE set when no valid scope can be derived.
+resolve_scope() {
+  local scope="${GITLEAKS_SCOPE:-auto}" event="${GITLEAKS_EVENT_NAME:-}" zero=0000000000000000000000000000000000000000
+  SCOPE_MODE="" SCOPE_BASE="" SCOPE_HEAD="" SCOPE_NOTE=""
+  case "$scope" in
+    auto | range | full) ;;
+    *) SCOPE_NOTE="unknown scope '$scope' (use auto, range or full)"; return 2 ;;
+  esac
+  if [ "$scope" = full ]; then SCOPE_MODE=full; return 0; fi
+
+  if [ -n "${GITLEAKS_BASE:-}" ] && [ -n "${GITLEAKS_HEAD:-}" ]; then
+    SCOPE_BASE="$GITLEAKS_BASE" SCOPE_HEAD="$GITLEAKS_HEAD"
+  else
+    case "$event" in
+      pull_request | pull_request_target) SCOPE_BASE="${GITLEAKS_PR_BASE:-}" SCOPE_HEAD="${GITLEAKS_PR_HEAD:-}" ;;
+      push)
+        SCOPE_BASE="${GITLEAKS_PUSH_BEFORE:-}" SCOPE_HEAD="${GITLEAKS_PUSH_AFTER:-}"
+        if [ "$SCOPE_BASE" = "$zero" ]; then
+          SCOPE_MODE=full
+          SCOPE_NOTE="the push created a new branch (all-zero before), so there is no base: scanning the full history"
+          return 0
+        fi
+        ;;
+    esac
+  fi
+
+  if [ -z "$SCOPE_BASE" ] || [ -z "$SCOPE_HEAD" ]; then
+    if [ "$scope" = auto ]; then
+      SCOPE_MODE=full
+      SCOPE_NOTE="no commit range for event '${event:-none}', scanning the full history"
+      return 0
+    fi
+    SCOPE_NOTE="scope 'range' needs base and head inputs or a pull_request/push event (event is '${event:-none}')"
+    return 2
+  fi
+  SCOPE_MODE=range
+}
+
 main() {
-  local base="${GITLEAKS_BASE:?base is required}" head="${GITLEAKS_HEAD:?head is required}"
-  local repo="${GITLEAKS_REPO_PATH:-.}" tmp bin arch log rc
+  local repo="${GITLEAKS_REPO_PATH:-.}" tmp bin arch log rc what base head
+  local -a args=()
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
+
+  if ! resolve_scope; then
+    echo "$SCOPE_NOTE" >&2
+    summary "### gitleaks: scan error"
+    summary "${SCOPE_NOTE}. Nothing was scanned."
+    return 2
+  fi
+  base="$SCOPE_BASE" head="$SCOPE_HEAD"
+  if [ "$SCOPE_MODE" = full ]; then what="the full history"; else what="\`${base}..${head}\`"; fi
+  [ -z "$SCOPE_NOTE" ] || { echo "$SCOPE_NOTE"; summary "Note: ${SCOPE_NOTE}."; }
 
   if [ -n "${GITLEAKS_TEST_BIN:-}" ]; then
     bin="$GITLEAKS_TEST_BIN"
@@ -90,32 +145,37 @@ main() {
 
   # gitleaks 8.30.1 exits 0 ("no leaks found", 0 commits) when git rejects the range, so
   # an unreachable base would pass silently. Validate the range ourselves first.
-  if ! git -C "$repo" rev-list "${base}..${head}" >/dev/null 2>"$tmp/range.err"; then
-    cat "$tmp/range.err" >&2
-    summary "### gitleaks: scan error"
-    summary "The range \`${base}..${head}\` is not valid in this checkout, so nothing was scanned. This is not a leak result (missing commits need \`fetch-depth: 0\`)."
-    return 2
+  if [ "$SCOPE_MODE" = range ]; then
+    if ! git -C "$repo" rev-list "${base}..${head}" >/dev/null 2>"$tmp/range.err"; then
+      cat "$tmp/range.err" >&2
+      summary "### gitleaks: scan error"
+      summary "The range \`${base}..${head}\` is not valid in this checkout, so nothing was scanned. This is not a leak result (missing commits need \`fetch-depth: 0\`)."
+      return 2
+    fi
+    args+=(--log-opts="${base}..${head}")
   fi
+  [ -z "${GITLEAKS_CONFIG_PATH:-}" ] || args+=(--config "$GITLEAKS_CONFIG_PATH")
+  [ -z "${GITLEAKS_BASELINE_PATH:-}" ] || args+=(--baseline-path "$GITLEAKS_BASELINE_PATH")
 
   log="$tmp/scan.log"
-  "$bin" git --log-opts="${base}..${head}" --redact --exit-code=2 --no-banner "$repo" >"$log" 2>&1
+  "$bin" git "${args[@]}" --redact --exit-code=2 --no-banner "$repo" >"$log" 2>&1
   rc=$?
   cat "$log"
 
   case "$rc" in
     0)
       summary "### gitleaks: no leaks found"
-      summary "Scanned \`${base}..${head}\`."
+      summary "Scanned ${what}."
       return 0
       ;;
     2)
       summary "### gitleaks: leaks found"
-      summary "Scanned \`${base}..${head}\`. Secret values are redacted; see the step log for rule, file and commit. Rotate any real secret: removing it from a later commit does not remove it from history."
+      summary "Scanned ${what}. Secret values are redacted; see the step log for rule, file and commit. Rotate any real secret: removing it from a later commit does not remove it from history."
       return 1
       ;;
     *)
       summary "### gitleaks: scan error"
-      summary "gitleaks exited with code ${rc} on \`${base}..${head}\`, so the range was not fully scanned. This is not a leak result: check the step log (missing commits need \`fetch-depth: 0\`)."
+      summary "gitleaks exited with code ${rc} on ${what}, so it was not fully scanned. This is not a leak result: check the step log (missing commits need \`fetch-depth: 0\`)."
       return 2
       ;;
   esac
