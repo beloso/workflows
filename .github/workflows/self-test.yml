@@ -260,8 +260,8 @@ jobs:
   # case job in `needs`. A skipped case (wrapper cases on PRs) is accepted; anything
   # failed, cancelled or missing is not.
   self-test:
-
-    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper]
+    if: always()
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, wiki-check-wrapper]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
