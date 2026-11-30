@@ -11,10 +11,10 @@
 - Declare any future secret by name under `on.workflow_call.secrets` ([#14](https://github.com/beloso/workflows/issues/14)).
 - Give every new behaviour a passing and a must-fail fixture in `self-test` ([#16](https://github.com/beloso/workflows/issues/16)).
 - Update `docs/<name>.md` and the README catalogue table when inputs or outputs change ([#16](https://github.com/beloso/workflows/issues/16)).
-- Label every PR `breaking`, `feature` or `fix` ([#16](https://github.com/beloso/workflows/issues/16)).
+- Label every PR with exactly one type label matching the title type (`feat`→`feature`; `fix`, `docs`, `ci`, `chore`, `refactor`, `test` share their name), plus `breaking` if and only if the title has `!`; `pr-title` checks it, you set it ([#16](https://github.com/beloso/workflows/issues/16), addendum 2).
 - Run `actionlint` and the `github-actions-security-review` skill on workflow changes ([#16](https://github.com/beloso/workflows/issues/16)).
 - Commits: Conventional Commits, `type(optional scope): imperative subject`, at most 72 chars, no full stop. Types: `feat`, `fix`, `docs`, `ci`, `chore`, `refactor`, `test`. Use `!` for breaking changes. The body says why ([#16](https://github.com/beloso/workflows/issues/16)).
-- PRs: fill every section of `.github/pull_request_template.md`; write "n/a" with a reason when one does not apply. The title follows the commit format, and `!` in it if and only if the label is `breaking` (the `pr-title` job checks both) ([#16](https://github.com/beloso/workflows/issues/16)).
+- PRs: fill every section of `.github/pull_request_template.md`; write "n/a" with a reason when one does not apply. The title follows the commit format, and `!` in it if and only if the label `breaking` is set (the `pr-title` job checks both, and the type label) ([#16](https://github.com/beloso/workflows/issues/16)).
 - Merge method: **squash** for single-change PRs, so the PR title becomes the commit on `main`; **merge commit** for integration PRs (`impl/*`), so each slice stays one commit on `main` ([#16](https://github.com/beloso/workflows/issues/16), addendum).
 - Slice size: one slice per merge into the integration branch; a slice changes one thing reviewable in one read, ideally under ~300 changed lines excluding fixtures; refactors and behaviour changes are separate slices ([#16](https://github.com/beloso/workflows/issues/16), addendum).
 

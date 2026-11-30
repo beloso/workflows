@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Tests for .github/scripts/release/{breaking-guard,rewrite-refs}.sh (issue #30).
+# Tests for .github/scripts/release/{breaking-guard,rewrite-refs,assert-refs}.sh and
+# scripts/release.sh (issue #30, decisions #8 addendum, #6 addendum 2).
 # shellcheck disable=SC2015  # `cond && ok || bad`: ok never fails
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 guard="$here/../.github/scripts/release/breaking-guard.sh"
 rewrite="$here/../.github/scripts/release/rewrite-refs.sh"
+assert_refs="$here/../.github/scripts/release/assert-refs.sh"
+release_sh="$here/../scripts/release.sh"
+root="$(cd "$here/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fails=0
@@ -106,6 +110,111 @@ bash "$rewrite" 1.2.3 "$tmp/r" >/dev/null
 cmp -s "$f" "$tmp/once" && ok "file stable after second run" || bad "file changed on second run"
 
 bash "$rewrite" 1.2 "$tmp/r" >/dev/null 2>&1 && bad "rewrite accepted invalid version" || ok "rewrite rejects invalid version"
+
+# --- assert-refs ---
+mkdir -p "$tmp/a/.github/workflows"
+cat > "$tmp/a/.github/workflows/w.yml" <<'YML'
+      - uses: beloso/workflows/.github/actions/gitleaks@v1.2.3
+      - uses: beloso/workflows/.github/actions/pin-check@v1.2.3 # ok
+      - uses: other/workflows/.github/actions/x@main
+      - uses: beloso/workflows/.github/workflows/lint.yml@main
+YML
+bash "$assert_refs" 1.2.3 "$tmp/a" >/dev/null 2>&1 && ok "assert-refs passes when every ref is rewritten" || bad "assert-refs failed on a clean tree"
+for stale in '@main' '@v1.2.30' '@v1.2.2' '@v1x2x3'; do
+  cp "$tmp/a/.github/workflows/w.yml" "$tmp/w.bak"
+  echo "      - uses: beloso/workflows/.github/actions/gitleaks$stale" >> "$tmp/a/.github/workflows/w.yml"
+  out="$(bash "$assert_refs" 1.2.3 "$tmp/a" 2>&1)"; rc=$?
+  { [ "$rc" -ne 0 ] && [[ "$out" == *"gitleaks$stale"* ]]; } && ok "assert-refs fails on leftover $stale" || bad "assert-refs missed leftover $stale (rc=$rc): $out"
+  cp "$tmp/w.bak" "$tmp/a/.github/workflows/w.yml"
+done
+# A ref the rewrite pattern does not match (quoted, inside with:) is still caught.
+printf '      with:\n        ref: "beloso/workflows/.github/actions/gitleaks@main"\n' >> "$tmp/a/.github/workflows/w.yml"
+bash "$assert_refs" 1.2.3 "$tmp/a" >/dev/null 2>&1 && bad "assert-refs missed a quoted leftover" || ok "assert-refs catches a quoted leftover"
+bash "$assert_refs" 1.2 "$tmp/a" >/dev/null 2>&1 && bad "assert-refs accepted invalid version" || ok "assert-refs rejects invalid version"
+bash "$assert_refs" 1.2.3 "$tmp/none" >/dev/null 2>&1 && bad "assert-refs passed without a workflows dir" || ok "assert-refs fails without a workflows dir"
+
+# --- scripts/release.sh in a temp repo (no network: origin is a local bare repo, gh is a stub) ---
+setup_repo() { # <name> -> $tmp/<name>/work (clone of bare origin on main)
+  local n="$1" b="$tmp/$1/origin.git" w="$tmp/$1/work"
+  mkdir -p "$tmp/$n"
+  git init -q --bare -b main "$b"
+  git init -q -b main "$w"
+  (
+    cd "$w" || exit 1
+    git config user.email t@t; git config user.name t
+    mkdir -p scripts .github/scripts/release .github/workflows
+    cp "$release_sh" scripts/; cp "$root"/.github/scripts/release/*.sh .github/scripts/release/
+    printf 'jobs:\n  x:\n    steps:\n      - uses: beloso/workflows/.github/actions/gitleaks@main\n' > .github/workflows/w.yml
+    git add -A; git commit -q -m init
+    git remote add origin "$b"; git push -q origin main
+  )
+}
+mkdir -p "$tmp/rbin"
+cat > "$tmp/rbin/gh" <<'SH'
+#!/usr/bin/env bash
+echo "gh $*" >> "${GH_LOG:?}"
+echo "- stub release notes"
+SH
+chmod +x "$tmp/rbin/gh"
+runrel() { # <repo> args... ; runs release.sh in <repo>/work with the stubs
+  local w="$tmp/$1/work"; shift
+  (cd "$w" && PATH="$tmp/rbin:$PATH" GH_LOG="$tmp/gh.log" GITHUB_REPOSITORY=o/r BREAKING_LOOKUP_CMD="$tmp/stub-none" bash scripts/release.sh "$@" 2>&1)
+}
+
+setup_repo dry
+before="$(git -C "$tmp/dry/work" rev-parse HEAD)"
+out="$(runrel dry 1.0.0 --dry-run)"; rc=$?
+[ "$rc" -eq 0 ] && ok "dry-run exits 0" || bad "dry-run failed ($rc): $out"
+[[ "$out" == *"+      - uses: beloso/workflows/.github/actions/gitleaks@v1.0.0"* ]] && ok "dry-run prints the rewrite diff" || bad "dry-run diff missing: $out"
+[[ "$out" == *"stub release notes"* && "$(cat "$tmp/gh.log")" == *"generate-notes"* ]] && ok "dry-run previews the notes via gh" || bad "dry-run notes missing: $out"
+[[ "$out" == *"git push --atomic --force origin refs/tags/v1.0.0 refs/tags/v1"* ]] && ok "dry-run prints the push command" || bad "dry-run push line missing: $out"
+{ [ -z "$(git -C "$tmp/dry/work" status --porcelain)" ] && [ "$(git -C "$tmp/dry/work" symbolic-ref --short HEAD)" = main ] \
+  && [ "$(git -C "$tmp/dry/work" rev-parse HEAD)" = "$before" ] && [ -z "$(git -C "$tmp/dry/work" tag)" ]; } \
+  && ok "dry-run leaves branch, tree and tags untouched" || bad "dry-run changed the repo"
+[ -z "$(git -C "$tmp/dry/origin.git" tag)" ] && ok "dry-run pushes nothing" || bad "dry-run pushed tags"
+
+setup_repo real
+out="$(runrel real 1.0.0)"; rc=$?
+[ "$rc" -eq 0 ] && ok "release exits 0" || bad "release failed ($rc): $out"
+o="$tmp/real/origin.git"
+[ "$(git -C "$o" tag | sort | tr '\n' ' ')" = "v1 v1.0.0 " ] && ok "origin has v1.0.0 and v1" || bad "origin tags: $(git -C "$o" tag | tr '\n' ' ')"
+[ "$(git -C "$o" rev-parse v1)" = "$(git -C "$o" rev-parse v1.0.0)" ] && ok "v1 points at v1.0.0" || bad "v1 != v1.0.0"
+git -C "$o" show v1.0.0:.github/workflows/w.yml | grep -q 'gitleaks@v1.0.0$' && ok "tagged commit has the rewritten refs" || bad "tag lacks rewrite"
+[ "$(git -C "$o" rev-parse main)" = "$(git -C "$tmp/real/work" rev-parse main)" ] && grep -q 'gitleaks@main$' "$tmp/real/work/.github/workflows/w.yml" && ok "main is untouched" || bad "main changed"
+[ "$(git -C "$tmp/real/work" symbolic-ref --short HEAD)" = main ] && ok "back on main" || bad "not back on main"
+out="$(runrel real 1.0.0)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"already exists"* ]]; } && ok "existing tag is refused" || bad "existing tag not refused (rc=$rc): $out"
+# Tag only on origin: fetch brings it in, still refused.
+setup_repo remote
+git -C "$tmp/remote/work" tag v2.0.0 && git -C "$tmp/remote/work" push -q origin v2.0.0 && git -C "$tmp/remote/work" tag -d v2.0.0 >/dev/null
+out="$(runrel remote 2.0.0)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"already exists"* ]]; } && ok "tag present only on origin is refused" || bad "origin-only tag not refused (rc=$rc): $out"
+
+setup_repo guard
+git -C "$tmp/guard/work" tag v1.0.0 && git -C "$tmp/guard/work" push -q origin v1.0.0
+git -C "$tmp/guard/work" commit -q --allow-empty -m next && git -C "$tmp/guard/work" push -q origin main
+out="$(cd "$tmp/guard/work" && PATH="$tmp/rbin:$PATH" GH_LOG="$tmp/gh.log" GITHUB_REPOSITORY=o/r BREAKING_LOOKUP_CMD="$tmp/stub-breaking" bash scripts/release.sh 1.1.0 2>&1)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"breaking"* ]]; } && ok "release.sh runs the breaking guard" || bad "guard not enforced (rc=$rc): $out"
+
+setup_repo dirty
+echo x > "$tmp/dirty/work/untracked"
+out="$(runrel dirty 1.0.0)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"not clean"* ]]; } && ok "dirty tree is refused" || bad "dirty tree not refused: $out"
+setup_repo behind
+git -C "$tmp/behind/work" commit -q --allow-empty -m local
+out="$(runrel behind 1.0.0)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"origin/main"* ]]; } && ok "main out of sync with origin is refused" || bad "out-of-sync not refused: $out"
+setup_repo branch
+git -C "$tmp/branch/work" checkout -q -b topic
+out="$(runrel branch 1.0.0)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"main"* ]]; } && ok "non-main branch is refused" || bad "non-main not refused: $out"
+# A rewrite leftover aborts the release before any tag exists.
+setup_repo stale
+printf '      - uses: "beloso/workflows/.github/actions/gitleaks@main"\n' >> "$tmp/stale/work/.github/workflows/w.yml"
+git -C "$tmp/stale/work" commit -qam quoted && git -C "$tmp/stale/work" push -q origin main
+out="$(runrel stale 1.0.0)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"not at @v1.0.0"* ]] && [ -z "$(git -C "$tmp/stale/origin.git" tag)" ] && [ -z "$(git -C "$tmp/stale/work" tag)" ]; } \
+  && ok "stale ref aborts the release, no tag" || bad "stale ref not caught (rc=$rc): $out"
 
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }
 echo "all release tests passed"
