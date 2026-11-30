@@ -11,7 +11,9 @@
 #   GITLEAKS_HEAD (explicit range), GITLEAKS_EVENT_NAME, GITLEAKS_PR_BASE/_PR_HEAD,
 #   GITLEAKS_PUSH_BEFORE/_PUSH_AFTER (event values, used when no explicit range),
 #   GITLEAKS_CONFIG_PATH (--config; empty: gitleaks reads <repo>/.gitleaks.toml),
-#   GITLEAKS_BASELINE_PATH (--baseline-path), GITLEAKS_REPO_PATH (default .),
+#   GITLEAKS_BASELINE_PATH (--baseline-path), GITLEAKS_REPORT_PATH and
+#   GITLEAKS_REPORT_FORMAT (default json; the report is always redacted),
+#   GITLEAKS_REPO_PATH (default .),
 #   RUNNER_ARCH_NAME (X64 or ARM64, from runner.arch).
 # <repo>/.gitleaksignore is read by gitleaks itself.
 # TEST-ONLY env: GITLEAKS_TEST_BIN, path of an installed gitleaks to use instead of
@@ -156,6 +158,10 @@ main() {
   fi
   [ -z "${GITLEAKS_CONFIG_PATH:-}" ] || args+=(--config "$GITLEAKS_CONFIG_PATH")
   [ -z "${GITLEAKS_BASELINE_PATH:-}" ] || args+=(--baseline-path "$GITLEAKS_BASELINE_PATH")
+
+  if [ -n "${GITLEAKS_REPORT_PATH:-}" ]; then
+    args+=(--report-path "$GITLEAKS_REPORT_PATH" --report-format "${GITLEAKS_REPORT_FORMAT:-json}")
+  fi
 
   log="$tmp/scan.log"
   "$bin" git "${args[@]}" --redact --exit-code=2 --no-banner "$repo" >"$log" 2>&1
