@@ -1,0 +1,122 @@
+name: release
+
+# Cut a release: pin the internal action refs to the new tag in a commit that lives only
+# under the tag (main never gets it), tag it, move the major tag, publish the GitHub
+# Release. Decisions: beloso/workflows#8, #15, #16, #6.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release as X.Y.Z, without the leading v
+        type: string
+        required: true
+      dry-run:
+        description: Only print the ref-rewrite diff and the release notes; push nothing
+        type: boolean
+        required: false
+        default: true
+
+permissions: {}
+
+jobs:
+  release:
+    name: release
+    # Releases are cut from the default branch only.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      DRY_RUN: ${{ inputs.dry-run }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the version and the tag
+        run: |
+          last="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
+          echo "LAST_TAG=$last" >> "$GITHUB_ENV"
+          bash .github/scripts/release/breaking-guard.sh "$VERSION" "$last"
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null \
+             || [ -n "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
+            echo "::error::tag v$VERSION already exists; release tags are never updated"
+            exit 1
+          fi
+
+      - name: Pin the internal action refs
+        run: |
+          bash .github/scripts/release/rewrite-refs.sh "$VERSION" . | tee "$RUNNER_TEMP/rewrite.diff"
+          {
+            echo "## Ref rewrite for v$VERSION"
+            echo '```diff'
+            cat "$RUNNER_TEMP/rewrite.diff"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate the release notes
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          args=(-f "tag_name=v$VERSION" -f "target_commitish=$TARGET_SHA")
+          if [ -n "$LAST_TAG" ]; then args+=(-f "previous_tag_name=$LAST_TAG"); fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" \
+            > "$RUNNER_TEMP/notes.json"
+          jq -r .name "$RUNNER_TEMP/notes.json" > "$RUNNER_TEMP/release-name.txt"
+          jq -r .body "$RUNNER_TEMP/notes.json" > "$RUNNER_TEMP/notes.md"
+          {
+            echo "## Release notes for v$VERSION"
+            cat "$RUNNER_TEMP/notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit the pinned refs on a detached HEAD
+        if: ${{ !inputs.dry-run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --detach
+          git add .github/workflows
+          git commit --allow-empty -m "chore(release): pin action refs to v$VERSION"
+          git tag "v$VERSION"
+
+      - name: Push the release tag
+        if: ${{ !inputs.dry-run }}
+        run: |
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=Authorization: basic $auth" \
+            push origin "refs/tags/v$VERSION"
+
+      - name: Move the major tag
+        id: major
+        if: ${{ !inputs.dry-run }}
+        continue-on-error: true
+        run: |
+          major="v${VERSION%%.*}"
+          git tag -f "$major" "v$VERSION"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          if ! git -c "http.https://github.com/.extraheader=Authorization: basic $auth" \
+                 push --force origin "refs/tags/$major"; then
+            echo "::error::could not move $major: the push was rejected. The 'major tags owner only' ruleset lets only repo admins create or move major tags. v$VERSION is pushed and the GitHub Release is still created; a repo admin must run: git tag -f $major v$VERSION && git push --force origin $major"
+            exit 1
+          fi
+
+      - name: Create the GitHub Release
+        if: ${{ !inputs.dry-run }}
+        run: |
+          jq -n --arg tag "v$VERSION" --rawfile name "$RUNNER_TEMP/release-name.txt" \
+                --rawfile body "$RUNNER_TEMP/notes.md" \
+                '{tag_name: $tag, name: ($name | rtrimstr("\n")), body: $body}' \
+            | gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input -
+
+      - name: Fail if the major tag did not move
+        if: ${{ !inputs.dry-run && steps.major.outcome == 'failure' }}
+        run: |
+          echo "::error::release v$VERSION is published, but the major tag was not moved (see the 'Move the major tag' step)"
+          exit 1
