@@ -51,6 +51,15 @@ read -r cb ch < <(bash "$make" "$work/clean" clean)
 read -r lb lh < <(bash "$make" "$work/leak" leak)
 export GITLEAKS_TEST_BIN="$bin"
 
+# Shallow checkout: a scan error in every scope mode, with or without a binary.
+read -r sb sh < <(bash "$make" "$work/deep" history)
+git clone -q --depth 1 "file://$work/deep" "$work/shallow"
+: >"$work/summary.md"
+run_env "$work/shallow" GITLEAKS_SCOPE=full; check "shallow checkout, scope full, is a scan error" 2 $?
+grep -q "fetch-depth: 0" "$work/summary.md" || { echo "  FAIL shallow summary lacks the fix"; fail=1; }
+run_env "$work/shallow" "GITLEAKS_BASE=$sb" "GITLEAKS_HEAD=$sh"; check "shallow checkout, range, is a scan error" 2 $?
+run_env "$work/shallow" GITLEAKS_EVENT_NAME=schedule; check "shallow checkout, auto, is a scan error" 2 $?
+
 if [ "$have_bin" = 1 ]; then
 : >"$work/summary.md"
 run_main "$work/clean" "$cb" "$ch"; check "clean range passes" 0 $?

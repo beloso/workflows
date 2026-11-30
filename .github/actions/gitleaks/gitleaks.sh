@@ -130,6 +130,15 @@ main() {
   if [ "$SCOPE_MODE" = full ]; then what="the full history"; else what="\`${base}..${head}\`"; fi
   [ -z "$SCOPE_NOTE" ] || { echo "$SCOPE_NOTE"; summary "Note: ${SCOPE_NOTE}."; }
 
+  # A shallow checkout hides history: a full scan would pass over the missing commits and
+  # a range could silently shrink. Refuse in every scope mode.
+  if [ "$(git -C "$repo" rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
+    echo "shallow checkout: gitleaks needs the full history (actions/checkout with fetch-depth: 0)" >&2
+    summary "### gitleaks: scan error"
+    summary "The checkout is shallow, so part of the history is missing and nothing was scanned. This is not a leak result: use \`fetch-depth: 0\` on the checkout."
+    return 2
+  fi
+
   if [ -n "${GITLEAKS_TEST_BIN:-}" ]; then
     bin="$GITLEAKS_TEST_BIN"
   else

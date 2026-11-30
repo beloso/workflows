@@ -38,7 +38,7 @@ With `scope: auto` the event decides:
 | `push` creating a branch (all-zero `before`) | the full history (no base exists) |
 | `schedule`, `workflow_dispatch`, others | the full history |
 
-`full` always scans everything; `range` needs `base` and `head` (action) or a `pull_request`/`push` event, else it is a scan error. An unreachable range is a scan error too, never a silent pass.
+`full` always scans everything. A shallow checkout (no `fetch-depth: 0`) is a scan error in every mode, since commits would be missing; `range` needs `base` and `head` (action) or a `pull_request`/`push` event, else it is a scan error. An unreachable range is a scan error too, never a silent pass.
 
 ## Caller config
 
@@ -53,7 +53,7 @@ Everything lives in the calling repo; there is no central config.
 The job fails on leaks and on scan errors; the step summary says which:
 
 - `leaks found` (exit 2 from gitleaks): rule, file and commit are in the step log. Rotate real secrets; deleting them from a later commit does not remove them from history.
-- `scan error` (bad scope, range not in the checkout, gitleaks failure): nothing was fully scanned, this is not a leak result.
+- `scan error` (bad scope, shallow checkout, range not in the checkout, gitleaks failure): nothing was fully scanned, this is not a leak result.
 - `not run`: the download failed its checksum check.
 
 The workflow uploads the redacted JSON report as artifact `gitleaks-report` (7 days, also after a failure).
