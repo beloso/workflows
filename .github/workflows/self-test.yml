@@ -246,6 +246,101 @@ jobs:
             exit 1
           fi
 
+  gitleaks-full-leak:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/gitleaks
+        with:
+          scope: full
+          path: ${{ runner.temp }}/hist
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the full scan to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  gitleaks-config-allowlist:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - name: Allowlist the fixture secret (regex assembled at runtime)
+        run: |
+          secret="AKIA""QYLPMN5HHHFP""ZAM2"
+          printf '[extend]\nuseDefault = true\n[[allowlists]]\nregexes = ["%s"]\n' "$secret" >"$RUNNER_TEMP/allow.toml"
+      - uses: ./.github/actions/gitleaks
+        with:
+          scope: full
+          path: ${{ runner.temp }}/hist
+          config-path: ${{ runner.temp }}/allow.toml
+
+  gitleaks-baseline:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - name: Generate a baseline with gitleaks itself
+        env:
+          RUNNER_ARCH_NAME: ${{ runner.arch }}
+        run: |
+          source .github/actions/gitleaks/gitleaks.sh
+          arch="$(asset_arch "$RUNNER_ARCH_NAME")"
+          bin="$(install_gitleaks "$arch" "$RUNNER_TEMP")"
+          "$bin" git --report-format json --report-path "$RUNNER_TEMP/baseline.json" --redact --no-banner "$RUNNER_TEMP/hist" || true
+          test -s "$RUNNER_TEMP/baseline.json"
+      - uses: ./.github/actions/gitleaks
+        with:
+          scope: full
+          path: ${{ runner.temp }}/hist
+          baseline-path: ${{ runner.temp }}/baseline.json
+
+  gitleaks-bad-scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/gitleaks
+        with:
+          scope: bogus
+          path: ${{ runner.temp }}/hist
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected an unknown scope to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
   # Add case jobs above this line.
 
   # Aggregate job: the one required check. Keep the name `self-test` and list every
@@ -253,7 +348,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper]
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, gitleaks-full-leak, gitleaks-config-allowlist, gitleaks-baseline, gitleaks-bad-scope]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
