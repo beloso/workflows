@@ -45,11 +45,26 @@ run_env() {
 
 have_bin=0
 [ -x "$bin" ] && have_bin=1
-[ "$have_bin" = 1 ] || echo "  note: no gitleaks binary (set GITLEAKS_TEST_BIN): scan cases skipped; CI runs them"
+if [ "$have_bin" != 1 ]; then
+  if [ "${CI:-}" = true ]; then
+    echo "  FAIL no gitleaks binary in CI (set GITLEAKS_TEST_BIN): the scan cases must not be skipped"
+    exit 1
+  fi
+  echo "  note: no gitleaks binary (set GITLEAKS_TEST_BIN): scan cases skipped locally; CI fails instead"
+fi
 
 read -r cb ch < <(bash "$make" "$work/clean" clean)
 read -r lb lh < <(bash "$make" "$work/leak" leak)
 export GITLEAKS_TEST_BIN="$bin"
+
+# Shallow checkout: a scan error in every scope mode, with or without a binary.
+read -r sb sh < <(bash "$make" "$work/deep" history)
+git clone -q --depth 1 "file://$work/deep" "$work/shallow"
+: >"$work/summary.md"
+run_env "$work/shallow" GITLEAKS_SCOPE=full; check "shallow checkout, scope full, is a scan error" 2 $?
+grep -q "fetch-depth: 0" "$work/summary.md" || { echo "  FAIL shallow summary lacks the fix"; fail=1; }
+run_env "$work/shallow" "GITLEAKS_BASE=$sb" "GITLEAKS_HEAD=$sh"; check "shallow checkout, range, is a scan error" 2 $?
+run_env "$work/shallow" GITLEAKS_EVENT_NAME=schedule; check "shallow checkout, auto, is a scan error" 2 $?
 
 if [ "$have_bin" = 1 ]; then
 : >"$work/summary.md"
@@ -80,6 +95,10 @@ run_env "$work/hist" GITLEAKS_EVENT_NAME=push "GITLEAKS_PUSH_BEFORE=$zero" "GITL
 grep -q "new branch" "$work/summary.md" || { echo "  FAIL new-branch fallback not announced"; fail=1; }
 run_env "$work/hist" GITLEAKS_SCOPE=range GITLEAKS_EVENT_NAME=schedule; check "range without a range is a scan error" 2 $?
 : >"$work/summary.md"
+gone="1111111111111111111111111111111111111111"
+run_env "$work/hist" GITLEAKS_EVENT_NAME=push "GITLEAKS_PUSH_BEFORE=$gone" "GITLEAKS_PUSH_AFTER=$hh"; check "force push (before not in repo) falls back to full" 1 $?
+grep -q "not in this checkout" "$work/summary.md" || { echo "  FAIL force-push fallback not announced"; fail=1; }
+: >"$work/summary.md"
 run_env "$work/hist" GITLEAKS_SCOPE=bogus "GITLEAKS_BASE=$hb" "GITLEAKS_HEAD=$hh"; check "unknown scope fails" 2 $?
 grep -q "unknown scope 'bogus'" "$work/out.log" "$work/summary.md" || { echo "  FAIL unknown scope message"; fail=1; }
 run_env "$work/hist" GITLEAKS_SCOPE=full "GITLEAKS_BASE=$zero" "GITLEAKS_HEAD=$hh"; check "full does not need a valid range" 1 $?
@@ -99,6 +118,15 @@ fp="$(grep -o '"Fingerprint": *"[^"]*"' "$work/base.json" | head -1 | cut -d'"' 
 printf '%s\n' "$fp" >"$work/hist/.gitleaksignore"
 run_env "$work/hist" GITLEAKS_SCOPE=full; check ".gitleaksignore fingerprint passes" 0 $?
 rm "$work/hist/.gitleaksignore"
+
+# Logs show where a leak is (rule, file, commit) but never the value.
+run_env "$work/hist" GITLEAKS_SCOPE=full
+if grep -q "RuleID: *aws-access-token" "$work/out.log" && grep -q "File: *config.env" "$work/out.log" && grep -q "Commit: *[0-9a-f]\{40\}" "$work/out.log"; then
+  echo "  ok   log shows rule, file and commit"
+else
+  echo "  FAIL log lacks rule/file/commit"; fail=1
+fi
+! grep -q "$secret" "$work/out.log" || { echo "  FAIL secret value in log"; fail=1; }
 
 # Report: always redacted, written on leaks and on clean runs, json by default, sarif on request.
 secret="AKIA""QYLPMN5HHHFP""ZAM2"

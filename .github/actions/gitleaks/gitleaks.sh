@@ -17,7 +17,7 @@
 #   RUNNER_ARCH_NAME (X64 or ARM64, from runner.arch).
 # <repo>/.gitleaksignore is read by gitleaks itself.
 # TEST-ONLY env: GITLEAKS_TEST_BIN, path of an installed gitleaks to use instead of
-#   downloading (skips download and checksum; for local tests, never set in CI).
+#   downloading (skips download and checksum; only for tests: self-test sets it after installing via install_gitleaks).
 # Exit codes: 0 clean, 1 leaks found, 2 scan error (incl. bad scope), 3 checksum mismatch or download failure.
 set -uo pipefail
 
@@ -98,6 +98,13 @@ resolve_scope() {
           SCOPE_NOTE="the push created a new branch (all-zero before), so there is no base: scanning the full history"
           return 0
         fi
+        # A force push leaves `before` out of the repo (no longer reachable from any ref):
+        # no base to diff against, so scan everything rather than fail for good.
+        if [ -n "$SCOPE_BASE" ] && ! git -C "${GITLEAKS_REPO_PATH:-.}" cat-file -e "${SCOPE_BASE}^{commit}" 2>/dev/null; then
+          SCOPE_MODE=full
+          SCOPE_NOTE="the push's before commit ${SCOPE_BASE} is not in this checkout (force push?), so there is no base: scanning the full history"
+          return 0
+        fi
         ;;
     esac
   fi
@@ -129,6 +136,15 @@ main() {
   base="$SCOPE_BASE" head="$SCOPE_HEAD"
   if [ "$SCOPE_MODE" = full ]; then what="the full history"; else what="\`${base}..${head}\`"; fi
   [ -z "$SCOPE_NOTE" ] || { echo "$SCOPE_NOTE"; summary "Note: ${SCOPE_NOTE}."; }
+
+  # A shallow checkout hides history: a full scan would pass over the missing commits and
+  # a range could silently shrink. Refuse in every scope mode.
+  if [ "$(git -C "$repo" rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
+    echo "shallow checkout: gitleaks needs the full history (actions/checkout with fetch-depth: 0)" >&2
+    summary "### gitleaks: scan error"
+    summary "The checkout is shallow, so part of the history is missing and nothing was scanned. This is not a leak result: use \`fetch-depth: 0\` on the checkout."
+    return 2
+  fi
 
   if [ -n "${GITLEAKS_TEST_BIN:-}" ]; then
     bin="$GITLEAKS_TEST_BIN"
@@ -164,7 +180,7 @@ main() {
   fi
 
   log="$tmp/scan.log"
-  "$bin" git "${args[@]}" --redact --exit-code=2 --no-banner "$repo" >"$log" 2>&1
+  "$bin" git "${args[@]}" --redact --verbose --exit-code=2 --no-banner "$repo" >"$log" 2>&1
   rc=$?
   cat "$log"
 

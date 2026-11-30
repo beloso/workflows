@@ -52,6 +52,23 @@ guard_case pass "" stub-none "1.1.0" "v1.0.0"
 guard_case pass "" stub-boom "0.1.0"
 guard_case pass "" stub-boom "1.0.0"
 
+# Production lookup with a failing `gh`: the guard must fail, not pass silently.
+mkdir -p "$tmp/bin" "$tmp/repo"
+printf '#!/usr/bin/env bash\necho "gh: HTTP 500" >&2; exit 1\n' > "$tmp/bin/gh"
+chmod +x "$tmp/bin/gh"
+(
+  cd "$tmp/repo" && git init -q . && git config user.email t@t && git config user.name t \
+    && git commit -q --allow-empty -m one && git tag v1.0.0 && git commit -q --allow-empty -m two
+)
+out="$(cd "$tmp/repo" && PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r bash "$guard" 1.1.0 v1.0.0 2>&1)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"PR lookup failed"* ]]; } && ok "failing gh lookup fails the guard" || bad "failing gh lookup passed (rc=$rc): $out"
+printf '#!/usr/bin/env bash\necho 7\n' > "$tmp/bin/gh"
+out="$(cd "$tmp/repo" && PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r bash "$guard" 1.1.0 v1.0.0 2>&1)"; rc=$?
+{ [ "$rc" -ne 0 ] && [[ "$out" == *"#7"* ]]; } && ok "gh-reported breaking PR fails the guard" || bad "gh breaking PR not reported (rc=$rc): $out"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/gh"
+out="$(cd "$tmp/repo" && PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r bash "$guard" 1.1.0 v1.0.0 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && ok "gh with no breaking PRs passes" || bad "clean gh lookup failed: $out"
+
 # --- rewrite-refs ---
 mkdir -p "$tmp/r/.github/workflows"
 cat > "$tmp/r/.github/workflows/a.yml" <<'YML'

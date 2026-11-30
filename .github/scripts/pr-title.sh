@@ -7,6 +7,16 @@ title="${1-}"
 labels="${2-}"
 fail() { echo "pr-title: $1" >&2; exit 1; }
 
+# GitHub's revert button titles the PR `Revert "<original title>"` (nested for a revert of
+# a revert). Unwrap them and validate the original; a revert has no place for `!`, so the
+# breaking-marker/label rule does not apply to it.
+revert=false
+revert_re='^Revert "(.*)"$'
+while [[ "$title" =~ $revert_re ]]; do
+  title="${BASH_REMATCH[1]}"
+  revert=true
+done
+
 re='^(feat|fix|docs|ci|chore|refactor|test)(\(([^()[:space:]]+)\))?(!)?: (.+)$'
 [[ "$title" =~ $re ]] || fail "title '$title' does not match 'type(scope)?!?: subject' with type one of feat, fix, docs, ci, chore, refactor, test"
 bang="${BASH_REMATCH[4]}"
@@ -15,15 +25,20 @@ subject="${BASH_REMATCH[5]}"
 [ "${#title}" -le 72 ] || fail "title is ${#title} characters; the limit is 72"
 [[ "$title" != *. ]] || fail "title must not end with a full stop"
 
-# Imperative heuristic: reject a first word that looks past-tense (-ed) or
-# third-person (-s), minus common imperative verbs that end that way.
+# Imperative heuristic: reject a first word that looks past-tense (-ed), minus common
+# imperative verbs that end that way, or that is a common third-person verb (adds,
+# fixes ...). A blanket -s rule rejected plurals and imperatives such as "tests", "alias".
 first="${subject%% *}"
 lower="$(printf '%s' "$first" | tr '[:upper:]' '[:lower:]')"
 case "$lower" in
-  embed|speed|feed|need|seed|proceed|succeed|exceed|bleed|shred|bundle|\
-  *ss|*us|*is) ;;
-  *ed|*s) fail "subject must be imperative; '$first' looks past-tense or third-person (use e.g. 'add', not 'added' or 'adds')" ;;
+  embed|speed|feed|need|seed|proceed|succeed|exceed|bleed|shred|bundle) ;;
+  *ed) fail "subject must be imperative; '$first' looks past-tense (use e.g. 'add', not 'added')" ;;
+  adds|fixes|updates|removes|makes|uses|bumps|moves|changes|improves|renames|refactors|\
+  supports|handles|allows|ensures|introduces|creates|deletes|sets|gets|runs|checks)
+    fail "subject must be imperative; '$first' is third-person (use e.g. 'add', not 'adds')" ;;
 esac
+
+[ "$revert" = false ] || { echo "pr-title: ok (revert of a valid title)"; exit 0; }
 
 has_breaking=false
 IFS=',' read -r -a arr <<< "$labels"
