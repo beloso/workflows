@@ -31,6 +31,32 @@ done
 case "$out" in *"ci.yml:8:"*) r=1 ;; *) r=0 ;; esac
 check "pinned line 8 not reported" "$r"
 
+out="$(bash "$script" "$fx/flow" 2>&1)"; rc=$?
+check "flow-style unpinned uses fails" "$(nonzero "$rc")"
+for want in "ci.yml:7:" "ci.yml:8:"; do
+  case "$out" in *"$want"*) r=0 ;; *) r=1 ;; esac
+  check "flow fixture names $want" "$r"
+done
+case "$out" in *"ci.yml:9:"*|*"ci.yml:10:"*) r=1 ;; *) r=0 ;; esac
+check "flow fixture: pinned and local not reported" "$r"
+
+out="$(bash "$script" "$fx/multiline" 2>&1)"; rc=$?
+check "block-scalar and next-line uses fail" "$(nonzero "$rc")"
+for want in "ci.yml:7:" "ci.yml:9:" "ci.yml:11:"; do
+  case "$out" in *"$want"*unsupported*) r=0 ;; *) r=1 ;; esac
+  check "multi-line fixture reports unsupported at $want" "$r"
+done
+n="$(printf '%s\n' "$out" | grep -c 'ci.yml:')"
+if [ "$n" -eq 3 ]; then r=0; else r=1; fi
+check "multi-line fixture: block content lines are not double-reported" "$r"
+
+out="$(bash "$script" "$fx/runtext" 2>&1)"; rc=$?
+check "uses text inside run block scalars is ignored; real unpinned use after one still fails" "$(nonzero "$rc")"
+case "$out" in *"after.yml:9:"*) r=0 ;; *) r=1 ;; esac
+check "runtext: unpinned use after a block scalar is reported" "$r"
+case "$out" in *"ci.yml"*) r=1 ;; *) r=0 ;; esac
+check "runtext: nothing reported from inside run blocks" "$r"
+
 out="$(SELF_REPO=other/repo bash "$script" "$fx/pinned" 2>&1)"; rc=$?
 check "self-repo override makes beloso/workflows@main fail" "$(nonzero "$rc")"
 
