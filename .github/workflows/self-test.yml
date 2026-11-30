@@ -240,8 +240,9 @@ jobs:
         run: |
           source .github/actions/gitleaks/gitleaks.sh
           expected_sha256() { echo 0000000000000000000000000000000000000000000000000000000000000000; }
-          main
-          rc=$?
+          # The step shell is `bash -e`: capture the code instead of letting it abort the step.
+          rc=0
+          main || rc=$?
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
           exit "$rc"
       - name: Assert it failed on the checksum, before scanning
