@@ -1,0 +1,9 @@
+name: ci
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/x
+      - uses: ./
+      - run: echo "uses: actions/checkout@v4 is only text in a run"
