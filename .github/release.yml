@@ -1,0 +1,25 @@
+# Release notes grouping (decision #16, addendum 2). `exclude` wins over `categories`.
+changelog:
+  exclude:
+    labels:
+      - docs
+      - ci
+      - chore
+      - refactor
+      - test
+  categories:
+    - title: Breaking changes
+      labels:
+        - breaking
+    - title: Features
+      labels:
+        - feature
+    - title: Fixes
+      labels:
+        - fix
+    # Kept for unlabelled leftovers only (e.g. a bot PR that skipped `pr-title`): every
+    # labelled PR is either in a category above or excluded, so nothing mislabelled is
+    # hidden silently.
+    - title: Other
+      labels:
+        - "*"

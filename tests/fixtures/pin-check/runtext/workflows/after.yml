@@ -1,0 +1,9 @@
+name: after
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo hi
+      - uses: actions/checkout@v4

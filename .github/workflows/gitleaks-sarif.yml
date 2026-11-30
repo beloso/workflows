@@ -1,0 +1,63 @@
+name: gitleaks-sarif
+
+# Uploads gitleaks findings to code scanning. Separate from gitleaks.yml because GitHub checks
+# the permissions of every job in a called workflow at startup: security-events: write here
+# would break callers that grant only contents: read. Decision: beloso/workflows#14.
+on:
+  workflow_call:
+    inputs:
+      scope:
+        description: >-
+          What to scan: auto (pull_request: base..head, push: before..after, schedule and
+          workflow_dispatch: full history), range or full.
+        type: string
+        required: false
+        default: auto
+      config-path:
+        description: >-
+          Path of a gitleaks config. Empty: .gitleaks.toml at the repository root if present,
+          else the gitleaks defaults.
+        type: string
+        required: false
+        default: ""
+      baseline-path:
+        description: Path of a gitleaks JSON report whose findings are ignored.
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  sarif:
+    name: sarif
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare the report directory
+        run: mkdir -p "$RUNNER_TEMP/gitleaks-reports"
+      # The pass/fail check is gitleaks.yml's job; this workflow only uploads findings.
+      - name: Scan (SARIF report)
+        continue-on-error: true
+        uses: beloso/workflows/.github/actions/gitleaks@main
+        with:
+          scope: ${{ inputs.scope }}
+          config-path: ${{ inputs.config-path }}
+          baseline-path: ${{ inputs.baseline-path }}
+          report-path: ${{ runner.temp }}/gitleaks-reports/gitleaks.sarif
+          report-format: sarif
+      - name: Upload the SARIF report
+        if: always()
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/gitleaks-reports/gitleaks.sarif
+          category: gitleaks

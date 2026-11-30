@@ -1,0 +1,58 @@
+name: gitleaks
+
+on:
+  workflow_call:
+    inputs:
+      scope:
+        description: >-
+          What to scan: auto (pull_request: base..head, push: before..after, schedule and
+          workflow_dispatch: full history), range or full.
+        type: string
+        required: false
+        default: auto
+      config-path:
+        description: >-
+          Path of a gitleaks config. Empty: .gitleaks.toml at the repository root if present,
+          else the gitleaks defaults.
+        type: string
+        required: false
+        default: ""
+      baseline-path:
+        description: Path of a gitleaks JSON report whose findings are ignored.
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare the report directory
+        run: mkdir -p "$RUNNER_TEMP/gitleaks-reports"
+      - name: Scan (JSON report)
+        uses: beloso/workflows/.github/actions/gitleaks@main
+        with:
+          scope: ${{ inputs.scope }}
+          config-path: ${{ inputs.config-path }}
+          baseline-path: ${{ inputs.baseline-path }}
+          report-path: ${{ runner.temp }}/gitleaks-reports/gitleaks.json
+          report-format: json
+      - name: Upload the JSON report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gitleaks-report
+          path: ${{ runner.temp }}/gitleaks-reports/gitleaks.json
+          retention-days: 7
+          if-no-files-found: ignore

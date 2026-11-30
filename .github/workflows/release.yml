@@ -1,0 +1,37 @@
+name: release
+
+# Create the GitHub Release for a release tag. The tag itself is cut and pushed locally by
+# the owner with scripts/release.sh (GITHUB_TOKEN cannot push a commit that changes
+# workflow files). Decisions: beloso/workflows#8 (addendum), #15, #16, #6 (addendum 2).
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions: {}
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Create the GitHub Release
+        run: |
+          rc=0
+          out="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" 2>&1)" || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "A Release for $TAG already exists; nothing to do."
+            exit 0
+          fi
+          if [[ "$out" != *"Not Found"* && "$out" != *"404"* ]]; then
+            echo "::error::could not look up the Release for $TAG: $out"
+            exit 1
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f "tag_name=$TAG" -f "name=$TAG" -F generate_release_notes=true

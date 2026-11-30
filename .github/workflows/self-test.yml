@@ -1,0 +1,470 @@
+name: self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# How to add a case (later slices: add jobs below, then list them in `needs:` of `self-test`).
+#
+# 1. Action case, by local path (runs on every PR, tests the PR's own action):
+#
+#   my-action-pass:
+#     runs-on: ubuntu-latest
+#     permissions:
+#       contents: read
+#     steps:
+#       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#       - uses: ./.github/actions/my-action
+#         with:
+#           path: tests/fixtures/my-action/pass-basic
+#
+# 2. Must-fail case (the action must reject the fixture):
+#
+#   my-action-fail:
+#     runs-on: ubuntu-latest
+#     permissions:
+#       contents: read
+#     steps:
+#       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#       - id: case
+#         continue-on-error: true
+#         uses: ./.github/actions/my-action
+#         with:
+#           path: tests/fixtures/my-action/fail-bad-input
+#       - name: Assert the case failed
+#         env:
+#           OUTCOME: ${{ steps.case.outcome }}
+#         run: |
+#           if [ "$OUTCOME" != "failure" ]; then
+#             echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+#             exit 1
+#           fi
+#
+#    (`outcome` is the result before continue-on-error is applied; `conclusion` would
+#    always be success, so assert on `outcome`.)
+#
+# 3. Wrapper-workflow case (calls ./.github/workflows/<name>.yml, which uses its action
+#    remotely at @main, so a PR cannot exercise its own change): run only after merge.
+#
+#   my-workflow-case:
+#     if: github.event_name != 'pull_request'
+#     uses: ./.github/workflows/my-workflow.yml
+#     permissions:
+#       contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install gitleaks (pinned, sha256-verified, via the action's own installer)
+        run: |
+          # shellcheck source=/dev/null
+          source .github/actions/gitleaks/gitleaks.sh
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          bin="$(install_gitleaks "$(asset_arch "$RUNNER_ARCH")" "$dir")"
+          echo "GITLEAKS_TEST_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Run script tests
+        run: bash tests/run.sh
+
+  wiki-check-pass:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build a git repo from the fixture
+        env:
+          FIXTURE: tests/fixtures/wiki-check/valid
+        run: bash tests/lib/fixture-repo.sh "$FIXTURE" "$RUNNER_TEMP/wiki-valid"
+      - uses: ./.github/actions/wiki-check
+        with:
+          base: main
+          path: ${{ runner.temp }}/wiki-valid
+
+  wiki-check-fail-broken-link:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build a git repo from the fixture
+        env:
+          FIXTURE: tests/fixtures/wiki-check/broken-link
+        run: bash tests/lib/fixture-repo.sh "$FIXTURE" "$RUNNER_TEMP/wiki-broken"
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/wiki-check
+        with:
+          base: main
+          path: ${{ runner.temp }}/wiki-broken
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  pin-check-pass:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pin-check
+        with:
+          path: tests/fixtures/pin-check/pinned
+      - uses: ./.github/actions/pin-check
+        with:
+          path: tests/fixtures/pin-check/local
+      - name: Real tree passes
+        uses: ./.github/actions/pin-check
+
+  pin-check-fail:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/pin-check
+        with:
+          path: tests/fixtures/pin-check/unpinned
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  wiki-check-wrapper:
+    # Calls the action remotely (@main), so it only runs after merge. The repo has no
+    # docs/wiki/, so the script passes by skipping.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/wiki-check.yml
+    permissions:
+      contents: read
+
+  gitleaks-clean:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build clean fixture repo
+        id: repo
+        run: |
+          read -r base head < <(bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/clean" clean)
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "head=$head" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/gitleaks
+        with:
+          base: ${{ steps.repo.outputs.base }}
+          head: ${{ steps.repo.outputs.head }}
+          path: ${{ runner.temp }}/clean
+
+  gitleaks-leak:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build leaking fixture repo
+        id: repo
+        run: |
+          read -r base head < <(bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/leak" leak)
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "head=$head" >>"$GITHUB_OUTPUT"
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/gitleaks
+        with:
+          base: ${{ steps.repo.outputs.base }}
+          head: ${{ steps.repo.outputs.head }}
+          path: ${{ runner.temp }}/leak
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the leak case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  gitleaks-tamper:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build clean fixture repo
+        id: repo
+        run: |
+          read -r base head < <(bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/clean" clean)
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "head=$head" >>"$GITHUB_OUTPUT"
+      # The tamper case sources the action script and swaps its expected hash for a wrong
+      # one (the function seam), then runs it against the real download.
+      - id: case
+        continue-on-error: true
+        env:
+          GITLEAKS_BASE: ${{ steps.repo.outputs.base }}
+          GITLEAKS_HEAD: ${{ steps.repo.outputs.head }}
+          GITLEAKS_REPO_PATH: ${{ runner.temp }}/clean
+          RUNNER_ARCH_NAME: ${{ runner.arch }}
+        run: |
+          source .github/actions/gitleaks/gitleaks.sh
+          expected_sha256() { echo 0000000000000000000000000000000000000000000000000000000000000000; }
+          # The step shell is `bash -e`: capture the code instead of letting it abort the step.
+          rc=0
+          main || rc=$?
+          echo "rc=$rc" >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Assert it failed on the checksum, before scanning
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+          RC: ${{ steps.case.outputs.rc }}
+        run: |
+          if [ "$OUTCOME" != "failure" ] || [ "$RC" != "3" ]; then
+            echo "::error::expected a checksum failure (rc 3), got outcome '$OUTCOME', rc '$RC'"
+            exit 1
+          fi
+
+  actions-lint-pass:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/actions-lint
+        with:
+          path: tests/fixtures/actions-lint/pass-clean
+      - name: Real tree passes
+        uses: ./.github/actions/actions-lint
+
+  actions-lint-fail-unpinned:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/actions-lint
+        with:
+          path: tests/fixtures/actions-lint/fail-unpinned
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  actions-lint-wrapper:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/actions-lint.yml
+    permissions:
+      contents: read
+
+  gitleaks-full-leak:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/gitleaks
+        with:
+          scope: full
+          path: ${{ runner.temp }}/hist
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the full scan to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  gitleaks-config-allowlist:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - name: Allowlist the fixture secret (regex assembled at runtime)
+        run: |
+          secret="AKIA""QYLPMN5HHHFP""ZAM2"
+          printf '[extend]\nuseDefault = true\n[[allowlists]]\nregexes = ["%s"]\n' "$secret" >"$RUNNER_TEMP/allow.toml"
+      - uses: ./.github/actions/gitleaks
+        with:
+          scope: full
+          path: ${{ runner.temp }}/hist
+          config-path: ${{ runner.temp }}/allow.toml
+
+  gitleaks-baseline:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - name: Generate a baseline with gitleaks itself
+        env:
+          RUNNER_ARCH_NAME: ${{ runner.arch }}
+        run: |
+          source .github/actions/gitleaks/gitleaks.sh
+          arch="$(asset_arch "$RUNNER_ARCH_NAME")"
+          bin="$(install_gitleaks "$arch" "$RUNNER_TEMP")"
+          "$bin" git --report-format json --report-path "$RUNNER_TEMP/baseline.json" --redact --no-banner "$RUNNER_TEMP/hist" || true
+          test -s "$RUNNER_TEMP/baseline.json"
+      - uses: ./.github/actions/gitleaks
+        with:
+          scope: full
+          path: ${{ runner.temp }}/hist
+          baseline-path: ${{ runner.temp }}/baseline.json
+
+  gitleaks-bad-scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/gitleaks
+        with:
+          scope: bogus
+          path: ${{ runner.temp }}/hist
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected an unknown scope to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  gitleaks-report:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fixture repo with the leak in an old commit
+        run: bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/hist" history
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/gitleaks
+        with:
+          scope: full
+          path: ${{ runner.temp }}/hist
+          report-path: ${{ runner.temp }}/report.json
+      - name: Assert the scan failed and the report has the finding but not the secret value
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the leak to fail the scan, outcome was '$OUTCOME'"
+            exit 1
+          fi
+          grep -q '"RuleID"' "$RUNNER_TEMP/report.json" || { echo "::error::report has no finding"; exit 1; }
+          secret="AKIA""QYLPMN5HHHFP""ZAM2"
+          if grep -q "$secret" "$RUNNER_TEMP/report.json"; then
+            echo "::error::the report contains the secret value"
+            exit 1
+          fi
+
+  gitleaks-wrapper:
+    # Calls the action remotely (@main), so it only runs after merge. This repo is clean.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/gitleaks.yml
+    permissions:
+      contents: read
+
+  gitleaks-sarif-wrapper:
+    # Calls the action remotely (@main), so it only runs after merge.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/gitleaks-sarif.yml
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+
+  # Add case jobs above this line.
+
+  # Aggregate job: the one required check. Keep the name `self-test` and list every
+  # case job in `needs`. A skipped case (wrapper cases on PRs) is accepted; anything
+  # failed, cancelled or missing is not.
+  self-test:
+    if: always()
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, wiki-check-wrapper, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper, gitleaks-full-leak, gitleaks-config-allowlist, gitleaks-baseline, gitleaks-bad-scope, gitleaks-report, gitleaks-wrapper, gitleaks-sarif-wrapper]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check all cases succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$NEEDS" | jq -e 'any(.[]; .result != "success" and .result != "skipped")' >/dev/null; then
+            echo "::error::at least one case did not succeed"
+            exit 1
+          fi

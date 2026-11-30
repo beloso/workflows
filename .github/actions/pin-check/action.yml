@@ -1,0 +1,20 @@
+name: pin-check
+description: Fail when a third-party action or reusable workflow is not pinned to a full commit SHA.
+inputs:
+  path:
+    description: Directory to scan for workflows and action.yml files.
+    required: false
+    default: .github
+  self-repo:
+    description: owner/repo whose own refs (release-managed, e.g. @main) are exempt.
+    required: false
+    default: beloso/workflows
+runs:
+  using: composite
+  steps:
+    - name: Check pins
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        SELF_REPO: ${{ inputs.self-repo }}
+      run: bash "$GITHUB_ACTION_PATH/pin-check.sh" "$INPUT_PATH"
