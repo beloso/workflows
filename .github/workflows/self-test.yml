@@ -156,6 +156,14 @@ jobs:
             exit 1
           fi
 
+  wiki-check-wrapper:
+    # Calls the action remotely (@main), so it only runs after merge. The repo has no
+    # docs/wiki/, so the script passes by skipping.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/wiki-check.yml
+    permissions:
+      contents: read
+
   gitleaks-clean:
     runs-on: ubuntu-latest
     permissions:
@@ -253,7 +261,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper]
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, wiki-check-wrapper]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
