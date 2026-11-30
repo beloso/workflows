@@ -428,8 +428,11 @@ jobs:
     # Calls the action remotely (@main), so it only runs after merge. This repo is clean.
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/gitleaks.yml
+    # PROBE: does the nested sarif job's permission request fail startup when not granted?
     permissions:
       contents: read
+      security-events: write
+      actions: read
 
   # Add case jobs above this line.
 
