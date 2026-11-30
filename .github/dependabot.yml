@@ -1,0 +1,21 @@
+# Keeps the SHA-pinned third-party actions current (AGENTS.md: pin by full SHA with a version
+# comment; Dependabot updates both). Only `.github/workflows/` uses third-party actions; the
+# composite actions in `.github/actions/` don't.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # One PR per month for all action bumps.
+    groups:
+      actions:
+        patterns: ["*"]
+    # PR titles must pass `pr-title`: Conventional Commit type `ci` and the matching type label.
+    commit-message:
+      prefix: ci
+    labels: [ci]
+    ignore:
+      # Internal refs stay at @main on main; scripts/release.sh rewrites them per release (#8).
+      - dependency-name: beloso/workflows
+      - dependency-name: beloso/workflows/*

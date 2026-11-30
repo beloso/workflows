@@ -45,3 +45,4 @@ Non-obvious facts that cost time. Sources are linked where one owns the fact; th
 
 - No `v*` tag exists yet: `@v1` in docs and templates does not resolve until [#31](https://github.com/beloso/workflows/issues/31) cuts v1.0.0, and internal refs between releases are `@main` ([#8](https://github.com/beloso/workflows/issues/8)).
 - Local `main` must equal `origin/main`; the script fetches missing release tags but not the moving major tags, which would be rejected as updates ([release.sh](../../scripts/release.sh)).
+- **Dependabot ignores `beloso/workflows` refs.** It bumps the SHA-pinned third-party actions monthly in one `ci:`-prefixed PR labelled `ci` (so `pr-title` passes), but must never touch the internal `@main` refs: `scripts/release.sh` rewrites those per release ([`.github/dependabot.yml`](../../.github/dependabot.yml), [#8](https://github.com/beloso/workflows/issues/8)).
