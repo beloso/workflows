@@ -1,0 +1,95 @@
+name: self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-test-${{ github.ref }}
+  cancel-in-progress: true
+
+# How to add a case (later slices: add jobs below, then list them in `needs:` of `self-test`).
+#
+# 1. Action case, by local path (runs on every PR, tests the PR's own action):
+#
+#   my-action-pass:
+#     runs-on: ubuntu-latest
+#     permissions:
+#       contents: read
+#     steps:
+#       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#       - uses: ./.github/actions/my-action
+#         with:
+#           path: tests/fixtures/my-action/pass-basic
+#
+# 2. Must-fail case (the action must reject the fixture):
+#
+#   my-action-fail:
+#     runs-on: ubuntu-latest
+#     permissions:
+#       contents: read
+#     steps:
+#       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#       - id: case
+#         continue-on-error: true
+#         uses: ./.github/actions/my-action
+#         with:
+#           path: tests/fixtures/my-action/fail-bad-input
+#       - name: Assert the case failed
+#         env:
+#           OUTCOME: ${{ steps.case.outcome }}
+#         run: |
+#           if [ "$OUTCOME" != "failure" ]; then
+#             echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+#             exit 1
+#           fi
+#
+#    (`outcome` is the result before continue-on-error is applied; `conclusion` would
+#    always be success, so assert on `outcome`.)
+#
+# 3. Wrapper-workflow case (calls ./.github/workflows/<name>.yml, which uses its action
+#    remotely at @main, so a PR cannot exercise its own change): run only after merge.
+#
+#   my-workflow-case:
+#     if: github.event_name != 'pull_request'
+#     uses: ./.github/workflows/my-workflow.yml
+#     permissions:
+#       contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run script tests
+        run: bash tests/run.sh
+
+  # Add case jobs above this line.
+
+  # Aggregate job: the one required check. Keep the name `self-test` and list every
+  # case job in `needs`. A skipped case (wrapper cases on PRs) is accepted; anything
+  # failed, cancelled or missing is not.
+  self-test:
+    if: always()
+    needs: [scripts]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check all cases succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$NEEDS" | jq -e 'any(.[]; .result != "success" and .result != "skipped")' >/dev/null; then
+            echo "::error::at least one case did not succeed"
+            exit 1
+          fi
