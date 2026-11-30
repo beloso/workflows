@@ -38,6 +38,13 @@ expect pass 'fix: process events' ''
 expect pass 'feat: embed version' ''
 expect pass 'fix: reset focus' ''
 expect pass "fix: $(printf 'x%.0s' {1..67})" ''   # exactly 72
+expect pass 'fix: typos in the docs' ''
+expect pass 'docs: tests for x' ''
+expect pass 'feat: alias v1 to latest' ''
+expect pass 'Revert "feat: add sarif input"' ''
+expect pass 'Revert "fix(a)!: drop x"' ''
+expect pass 'Revert "Revert "fix: handle empty title""' 'fix'
+expect pass "Revert \"fix: $(printf 'x%.0s' {1..67})\"" ''   # original at the limit, wrapper longer
 
 # Invalid: format
 expect fail 'added stuff' '' 'type(scope)'
@@ -55,6 +62,13 @@ expect fail 'feat: added sarif input' '' 'imperative'
 expect fail 'fix: adds sarif input' '' 'imperative'
 expect fail 'fix: fixes the bug' '' 'imperative'
 expect fail 'fix: removed old input' '' 'imperative'
+expect fail 'feat: adds x' '' 'imperative'
+expect fail 'fix: updates the docs' '' 'imperative'
+expect fail 'fix: makes x work' '' 'imperative'
+expect fail 'Revert "feat: added x"' '' 'imperative'
+expect fail 'Revert "added stuff"' '' 'type(scope)'
+expect fail 'Revert ""' '' 'type(scope)'
+expect fail 'Revert fix: x' '' 'type(scope)'
 # Breaking marker <=> label
 expect fail 'feat!: drop input x' '' 'breaking'
 expect fail 'feat!: drop input x' 'feature' 'breaking'
