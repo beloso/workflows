@@ -156,6 +156,14 @@ jobs:
             exit 1
           fi
 
+  wiki-check-wrapper:
+    # Calls the action remotely (@main), so it only runs after merge. The repo has no
+    # docs/wiki/, so the script passes by skipping.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/wiki-check.yml
+    permissions:
+      contents: read
+
   gitleaks-clean:
     runs-on: ubuntu-latest
     permissions:
@@ -232,8 +240,9 @@ jobs:
         run: |
           source .github/actions/gitleaks/gitleaks.sh
           expected_sha256() { echo 0000000000000000000000000000000000000000000000000000000000000000; }
-          main
-          rc=$?
+          # The step shell is `bash -e`: capture the code instead of letting it abort the step.
+          rc=0
+          main || rc=$?
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
           exit "$rc"
       - name: Assert it failed on the checksum, before scanning
@@ -245,6 +254,48 @@ jobs:
             echo "::error::expected a checksum failure (rc 3), got outcome '$OUTCOME', rc '$RC'"
             exit 1
           fi
+
+  actions-lint-pass:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/actions-lint
+        with:
+          path: tests/fixtures/actions-lint/pass-clean
+      - name: Real tree passes
+        uses: ./.github/actions/actions-lint
+
+  actions-lint-fail-unpinned:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/actions-lint
+        with:
+          path: tests/fixtures/actions-lint/fail-unpinned
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  actions-lint-wrapper:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/actions-lint.yml
+    permissions:
+      contents: read
 
   gitleaks-full-leak:
     runs-on: ubuntu-latest
@@ -348,7 +399,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, gitleaks-full-leak, gitleaks-config-allowlist, gitleaks-baseline, gitleaks-bad-scope]
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, wiki-check-wrapper, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper, gitleaks-full-leak, gitleaks-config-allowlist, gitleaks-baseline, gitleaks-bad-scope]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
