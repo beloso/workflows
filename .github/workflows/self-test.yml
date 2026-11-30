@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: self-test-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # How to add a case (later slices: add jobs below, then list them in `needs:` of `self-test`).
 #
