@@ -35,7 +35,7 @@ The job (the only one with `contents: write`):
 - commits that on a detached HEAD as `github-actions[bot]`, tags it `vX.Y.Z` (it fails if the tag exists) and pushes only the tag, so `main` never gets the release commit and keeps pointing at `@main`;
 - force-moves the major tag `vX` to the release commit, then creates the GitHub Release with generated notes (grouped by PR label, see `.github/release.yml`).
 
-The `major tags owner only` ruleset allows only repo admins to move `vX`. If the push is rejected the job still publishes the release, then fails with the command an admin must run.
+The `major tags owner only` ruleset lets repo admins and the GitHub Actions app (the release job's `GITHUB_TOKEN`) move `vX`; `vX.Y.Z` tags have no bypass. If the major-tag push is rejected, the job fails with an error pointing at the ruleset, before the GitHub Release is created: fix the ruleset, run the printed command, and create the Release by hand. See `.github/rulesets/README.md`.
 
 Scripts live in `.github/scripts/release/` and are tested by `tests/release.test.sh`.
 
