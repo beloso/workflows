@@ -109,6 +109,15 @@ printf '%s\n' "$fp" >"$work/hist/.gitleaksignore"
 run_env "$work/hist" GITLEAKS_SCOPE=full; check ".gitleaksignore fingerprint passes" 0 $?
 rm "$work/hist/.gitleaksignore"
 
+# Logs show where a leak is (rule, file, commit) but never the value.
+run_env "$work/hist" GITLEAKS_SCOPE=full
+if grep -q "RuleID: *aws-access-token" "$work/out.log" && grep -q "File: *config.env" "$work/out.log" && grep -q "Commit: *[0-9a-f]\{40\}" "$work/out.log"; then
+  echo "  ok   log shows rule, file and commit"
+else
+  echo "  FAIL log lacks rule/file/commit"; fail=1
+fi
+! grep -q "$secret" "$work/out.log" || { echo "  FAIL secret value in log"; fail=1; }
+
 # Report: always redacted, written on leaks and on clean runs, json by default, sarif on request.
 secret="AKIA""QYLPMN5HHHFP""ZAM2"
 run_env "$work/hist" GITLEAKS_SCOPE=full "GITLEAKS_REPORT_PATH=$work/r.json"; check "report run on a leak fails" 1 $?

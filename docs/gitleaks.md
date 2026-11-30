@@ -52,7 +52,7 @@ Everything lives in the calling repo; there is no central config.
 
 The job fails on leaks and on scan errors; the step summary says which:
 
-- `leaks found` (exit 2 from gitleaks): rule, file and commit are in the step log. Rotate real secrets; deleting them from a later commit does not remove them from history.
+- `leaks found` (exit 2 from gitleaks): the step log lists each finding (`--verbose`): rule, file, line, commit, author and date, with the secret value redacted. Author name and email appear in the log. Rotate real secrets; deleting them from a later commit does not remove them from history.
 - `scan error` (bad scope, shallow checkout, range not in the checkout, gitleaks failure): nothing was fully scanned, this is not a leak result.
 - `not run`: the download failed its checksum check.
 

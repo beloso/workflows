@@ -173,7 +173,7 @@ main() {
   fi
 
   log="$tmp/scan.log"
-  "$bin" git "${args[@]}" --redact --exit-code=2 --no-banner "$repo" >"$log" 2>&1
+  "$bin" git "${args[@]}" --redact --verbose --exit-code=2 --no-banner "$repo" >"$log" 2>&1
   rc=$?
   cat "$log"
 
