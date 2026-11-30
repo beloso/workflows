@@ -70,6 +70,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install gitleaks (pinned, sha256-verified, via the action's own installer)
+        run: |
+          # shellcheck source=/dev/null
+          source .github/actions/gitleaks/gitleaks.sh
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          bin="$(install_gitleaks "$(asset_arch "$RUNNER_ARCH")" "$dir")"
+          echo "GITLEAKS_TEST_BIN=$bin" >> "$GITHUB_ENV"
       - name: Run script tests
         run: bash tests/run.sh
 

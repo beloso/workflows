@@ -17,7 +17,7 @@
 #   RUNNER_ARCH_NAME (X64 or ARM64, from runner.arch).
 # <repo>/.gitleaksignore is read by gitleaks itself.
 # TEST-ONLY env: GITLEAKS_TEST_BIN, path of an installed gitleaks to use instead of
-#   downloading (skips download and checksum; for local tests, never set in CI).
+#   downloading (skips download and checksum; only for tests: self-test sets it after installing via install_gitleaks).
 # Exit codes: 0 clean, 1 leaks found, 2 scan error (incl. bad scope), 3 checksum mismatch or download failure.
 set -uo pipefail
 

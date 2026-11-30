@@ -45,7 +45,13 @@ run_env() {
 
 have_bin=0
 [ -x "$bin" ] && have_bin=1
-[ "$have_bin" = 1 ] || echo "  note: no gitleaks binary (set GITLEAKS_TEST_BIN): scan cases skipped; CI runs them"
+if [ "$have_bin" != 1 ]; then
+  if [ "${CI:-}" = true ]; then
+    echo "  FAIL no gitleaks binary in CI (set GITLEAKS_TEST_BIN): the scan cases must not be skipped"
+    exit 1
+  fi
+  echo "  note: no gitleaks binary (set GITLEAKS_TEST_BIN): scan cases skipped locally; CI fails instead"
+fi
 
 read -r cb ch < <(bash "$make" "$work/clean" clean)
 read -r lb lh < <(bash "$make" "$work/leak" leak)
