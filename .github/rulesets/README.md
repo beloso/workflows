@@ -6,7 +6,7 @@ Source of truth for this repo's rulesets. Import each in **Settings → Rules �
 |---|---|
 | `main.json` | Default branch: no deletion or force push; changes through a PR (squash or merge commit only) with the required checks green. Repo admins bypass. |
 | `release-tags.json` | `v*.*.*` tags are immutable: no update or deletion, no bypass. |
-| `major-tags.json` | Major tags (`v1`, `v2`, …) are created, moved and deleted only by repo admins and the GitHub Actions app (the release job). |
+| `major-tags.json` | Major tags (`v1`, `v2`, …) are created, moved and deleted only by repo admins (the owner's `scripts/release.sh` moves them). |
 
 ## `main.json` details
 
@@ -16,8 +16,8 @@ Source of truth for this repo's rulesets. Import each in **Settings → Rules �
 
 ## `major-tags.json` details
 
-- **Bypass actors:** the repo admin role and the GitHub Actions app (`Integration`, id 15368, the same id `main.json` pins its checks to), so the `release` workflow moves `vN` with its `GITHUB_TOKEN` ([#6](https://github.com/beloso/workflows/issues/6), addendum).
-- **Trade-off:** any workflow in this repo with `contents: write` could also move or delete a major tag. `v*.*.*` tags stay immutable (`release-tags.json` has no bypass), so a pinned `@vX.Y.Z` is unaffected. Keep `contents: write` limited to the release job.
-- If an import refuses the Actions app as an actor, add it in the UI instead, and without it the release job's major-tag push is rejected (see README, Releasing).
+- **Bypass actors:** the repo admin role only. The owner moves `vN` from a local checkout with `scripts/release.sh`; the `release` workflow only creates the GitHub Release and never touches tags ([#6](https://github.com/beloso/workflows/issues/6), addendum 2, which supersedes the earlier GitHub Actions bypass).
+- `v*.*.*` tags stay immutable (`release-tags.json` has no bypass).
+- After importing the new JSON, remove the GitHub Actions app from the live ruleset's bypass list if it is still there.
 
 Decided in "Visibility of beloso/workflows" (beloso/workflows#6).

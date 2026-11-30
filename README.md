@@ -23,21 +23,23 @@ Each entry has a `docs/<name>.md` with inputs, secrets, outputs, permissions, a 
 
 ## Releasing
 
-Releases are cut by the `release` workflow (`.github/workflows/release.yml`), run by hand from the default branch: **Actions → release → Run workflow**, with `version` as `X.Y.Z` (no `v`) and `dry-run` (default on).
+Releases are cut locally by the repo owner (`GITHUB_TOKEN` cannot push a commit that changes workflow files, and a GitHub App token would add an App and a secret). From a clean checkout of `main` that equals `origin/main`, with `gh` authenticated:
 
-1. Dry-run first. It checks the version, prints the ref-rewrite diff and the generated release notes in the job summary, and pushes nothing.
-2. Run again with `dry-run` off to release.
+```sh
+scripts/release.sh X.Y.Z --dry-run   # no leading v; prints the diff, notes preview and push commands
+scripts/release.sh X.Y.Z
+```
 
-The job (the only one with `contents: write`):
+The script:
 
 - refuses a version that is not `X.Y.Z`, is not greater than the last `vX.Y.Z` tag, or is a minor/patch bump while a PR labelled `breaking` merged since that tag (a breaking change needs a new major); the first release accepts any valid version;
-- rewrites every `uses: beloso/workflows/.github/actions/<name>@...` in `.github/workflows/*.yml` to `@vX.Y.Z`;
-- commits that on a detached HEAD as `github-actions[bot]`, tags it `vX.Y.Z` (it fails if the tag exists) and pushes only the tag, so `main` never gets the release commit and keeps pointing at `@main`;
-- force-moves the major tag `vX` to the release commit, then creates the GitHub Release with generated notes (grouped by PR label, see `.github/release.yml`).
+- rewrites every `uses: beloso/workflows/.github/actions/<name>@...` in `.github/workflows/*.yml` to `@vX.Y.Z`, then fails if any such ref is left at another version;
+- commits that on a detached HEAD, tags it `vX.Y.Z` (it fails if the tag exists locally or on origin) and force-moves the major tag `vX` to it, so `main` never gets the release commit and keeps pointing at `@main`;
+- prints what it will push, then pushes the two tags atomically.
 
-The `major tags owner only` ruleset lets repo admins and the GitHub Actions app (the release job's `GITHUB_TOKEN`) move `vX`; `vX.Y.Z` tags have no bypass. If the major-tag push is rejected, the job fails with an error pointing at the ruleset, before the GitHub Release is created: fix the ruleset, run the printed command, and create the Release by hand. See `.github/rulesets/README.md`.
+Pushing `vX.Y.Z` triggers the `release` workflow (`.github/workflows/release.yml`, the only job with `contents: write`), which creates the GitHub Release with generated notes (grouped by PR label, see `.github/release.yml`); if the Release already exists it says so and succeeds. Only repo admins can move `vX` (`major tags owner only` ruleset, see `.github/rulesets/README.md`); `vX.Y.Z` tags have no bypass.
 
-Scripts live in `.github/scripts/release/` and are tested by `tests/release.test.sh`.
+Scripts live in `.github/scripts/release/` and `scripts/release.sh`, and are tested by `tests/release.test.sh`.
 
 ## Contributing
 
