@@ -93,9 +93,7 @@ jobs:
             push origin "refs/tags/v$VERSION"
 
       - name: Move the major tag
-        id: major
         if: ${{ !inputs.dry-run }}
-        continue-on-error: true
         run: |
           major="v${VERSION%%.*}"
           git tag -f "$major" "v$VERSION"
@@ -103,7 +101,7 @@ jobs:
           echo "::add-mask::$auth"
           if ! git -c "http.https://github.com/.extraheader=Authorization: basic $auth" \
                  push --force origin "refs/tags/$major"; then
-            echo "::error::could not move $major: the push was rejected. The 'major tags owner only' ruleset lets only repo admins create or move major tags. v$VERSION is pushed and the GitHub Release is still created; a repo admin must run: git tag -f $major v$VERSION && git push --force origin $major"
+            echo "::error::could not move $major: the push was rejected. The 'major tags owner only' ruleset must list the GitHub Actions app as a bypass actor (.github/rulesets/major-tags.json). v$VERSION is pushed; fix the ruleset, then run: git tag -f $major v$VERSION && git push --force origin $major"
             exit 1
           fi
 
@@ -114,9 +112,3 @@ jobs:
                 --rawfile body "$RUNNER_TEMP/notes.md" \
                 '{tag_name: $tag, name: ($name | rtrimstr("\n")), body: $body}' \
             | gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input -
-
-      - name: Fail if the major tag did not move
-        if: ${{ !inputs.dry-run && steps.major.outcome == 'failure' }}
-        run: |
-          echo "::error::release v$VERSION is published, but the major tag was not moved (see the 'Move the major tag' step)"
-          exit 1

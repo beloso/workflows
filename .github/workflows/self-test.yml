@@ -428,7 +428,13 @@ jobs:
     # Calls the action remotely (@main), so it only runs after merge. This repo is clean.
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/gitleaks.yml
-    # PROBE: does the nested sarif job's permission request fail startup when not granted?
+    permissions:
+      contents: read
+
+  gitleaks-sarif-wrapper:
+    # Calls the action remotely (@main), so it only runs after merge.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/gitleaks-sarif.yml
     permissions:
       contents: read
       security-events: write
@@ -441,7 +447,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, wiki-check-wrapper, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper, gitleaks-full-leak, gitleaks-config-allowlist, gitleaks-baseline, gitleaks-bad-scope, gitleaks-report, gitleaks-wrapper]
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, wiki-check-wrapper, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper, gitleaks-full-leak, gitleaks-config-allowlist, gitleaks-baseline, gitleaks-bad-scope, gitleaks-report, gitleaks-wrapper, gitleaks-sarif-wrapper]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

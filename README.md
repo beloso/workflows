@@ -7,7 +7,8 @@ Reusable GitHub Actions workflows, composite actions and caller templates, share
 | Name | Purpose | Permissions | Docs |
 | --- | --- | --- | --- |
 | `actions-lint` (workflow, action) | `actionlint` (sha256-verified) then `pin-check` | `contents: read` | [docs/actions-lint.md](docs/actions-lint.md) |
-| `gitleaks` (workflow, action) | Scan a range or the full history for secrets (gitleaks, sha256-verified), redacted JSON report, optional SARIF | `contents: read` (`security-events: write` for SARIF) | [docs/gitleaks.md](docs/gitleaks.md) |
+| `gitleaks` (workflow, action) | Scan a range or the full history for secrets (gitleaks, sha256-verified), redacted JSON report | `contents: read` | [docs/gitleaks.md](docs/gitleaks.md) |
+| `gitleaks-sarif` (workflow) | Scan with gitleaks and upload the findings to code scanning (SARIF); separate from `gitleaks` so its callers need not grant write permissions | `contents: read`, `security-events: write`, `actions: read` | [docs/gitleaks.md](docs/gitleaks.md#sarif-upload-gitleaks-sarifyml) |
 | `pin-check` (action) | Fail on third-party `uses:` not pinned to a full SHA | `contents: read` | [docs/pin-check.md](docs/pin-check.md) |
 | `wiki-check` (workflow, action) | Check `docs/wiki/` links, capability coverage, size and drift | `contents: read` | [docs/wiki-check.md](docs/wiki-check.md) |
 
@@ -34,7 +35,7 @@ The job (the only one with `contents: write`):
 - commits that on a detached HEAD as `github-actions[bot]`, tags it `vX.Y.Z` (it fails if the tag exists) and pushes only the tag, so `main` never gets the release commit and keeps pointing at `@main`;
 - force-moves the major tag `vX` to the release commit, then creates the GitHub Release with generated notes (grouped by PR label, see `.github/release.yml`).
 
-The `major tags owner only` ruleset allows only repo admins to move `vX`. If the push is rejected the job still publishes the release, then fails with the command an admin must run.
+The `major tags owner only` ruleset lets repo admins and the GitHub Actions app (the release job's `GITHUB_TOKEN`) move `vX`; `vX.Y.Z` tags have no bypass. If the major-tag push is rejected, the job fails with an error pointing at the ruleset, before the GitHub Release is created: fix the ruleset, run the printed command, and create the Release by hand. See `.github/rulesets/README.md`.
 
 Scripts live in `.github/scripts/release/` and are tested by `tests/release.test.sh`.
 
