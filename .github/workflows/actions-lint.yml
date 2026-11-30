@@ -1,0 +1,35 @@
+name: actions-lint
+
+on:
+  workflow_call:
+    inputs:
+      path:
+        description: Repository root to lint (workflows read from <path>/.github/workflows).
+        type: string
+        required: false
+        default: "."
+      self-repo:
+        description: owner/repo whose own refs pin-check exempts.
+        type: string
+        required: false
+        default: beloso/workflows
+
+permissions:
+  contents: read
+
+jobs:
+  # The job name is the required status check name in callers' branch protection: keep it.
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: beloso/workflows/.github/actions/actions-lint@main
+        with:
+          path: ${{ inputs.path }}
+          self-repo: ${{ inputs.self-repo }}
