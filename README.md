@@ -20,6 +20,24 @@ Each entry has a `docs/<name>.md` with inputs, secrets, outputs, permissions, a 
 - **Secrets:** pass secrets explicitly by name under `secrets:`. Never use `secrets: inherit`.
 - Never trigger these workflows from `pull_request_target`.
 
+## Releasing
+
+Releases are cut by the `release` workflow (`.github/workflows/release.yml`), run by hand from the default branch: **Actions → release → Run workflow**, with `version` as `X.Y.Z` (no `v`) and `dry-run` (default on).
+
+1. Dry-run first. It checks the version, prints the ref-rewrite diff and the generated release notes in the job summary, and pushes nothing.
+2. Run again with `dry-run` off to release.
+
+The job (the only one with `contents: write`):
+
+- refuses a version that is not `X.Y.Z`, is not greater than the last `vX.Y.Z` tag, or is a minor/patch bump while a PR labelled `breaking` merged since that tag (a breaking change needs a new major); the first release accepts any valid version;
+- rewrites every `uses: beloso/workflows/.github/actions/<name>@...` in `.github/workflows/*.yml` to `@vX.Y.Z`;
+- commits that on a detached HEAD as `github-actions[bot]`, tags it `vX.Y.Z` (it fails if the tag exists) and pushes only the tag, so `main` never gets the release commit and keeps pointing at `@main`;
+- force-moves the major tag `vX` to the release commit, then creates the GitHub Release with generated notes (grouped by PR label, see `.github/release.yml`).
+
+The `major tags owner only` ruleset allows only repo admins to move `vX`. If the push is rejected the job still publishes the release, then fails with the command an admin must run.
+
+Scripts live in `.github/scripts/release/` and are tested by `tests/release.test.sh`.
+
 ## Contributing
 
 Rules for humans and agents are in [AGENTS.md](AGENTS.md). Tests: `bash tests/run.sh` locally; the `self-test` workflow runs in CI (fixture layout in [tests/fixtures/README.md](tests/fixtures/README.md)).
