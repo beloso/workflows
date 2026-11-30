@@ -73,6 +73,50 @@ jobs:
       - name: Run script tests
         run: bash tests/run.sh
 
+  wiki-check-pass:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build a git repo from the fixture
+        env:
+          FIXTURE: tests/fixtures/wiki-check/valid
+        run: bash tests/lib/fixture-repo.sh "$FIXTURE" "$RUNNER_TEMP/wiki-valid"
+      - uses: ./.github/actions/wiki-check
+        with:
+          base: main
+          path: ${{ runner.temp }}/wiki-valid
+
+  wiki-check-fail-broken-link:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build a git repo from the fixture
+        env:
+          FIXTURE: tests/fixtures/wiki-check/broken-link
+        run: bash tests/lib/fixture-repo.sh "$FIXTURE" "$RUNNER_TEMP/wiki-broken"
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/wiki-check
+        with:
+          base: main
+          path: ${{ runner.temp }}/wiki-broken
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
   # Add case jobs above this line.
 
   # Aggregate job: the one required check. Keep the name `self-test` and list every
@@ -80,7 +124,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts]
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
