@@ -22,11 +22,17 @@ re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 # map to their PR) and keep the PRs labelled `breaking`. The search API is not used: it is
 # rate-limited to 30 requests a minute and its index lags behind merges.
 lookup_breaking_prs() {
-  local tag="$1" sha
-  git rev-list --first-parent "$tag..HEAD" | while read -r sha; do
-    gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/pulls" \
-      --jq '.[] | select(any(.labels[]?; .name == "breaking")) | .number'
-  done | sort -un
+  local tag="$1" sha shas out all=""
+  shas="$(git rev-list --first-parent "$tag..HEAD")" || return 1
+  # No pipe into a loop: a pipeline's status is its last command's, so a failed
+  # `gh api` would be lost and the guard would fail open.
+  while read -r sha; do
+    [ -n "$sha" ] || continue
+    out="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/pulls" \
+      --jq '.[] | select(any(.labels[]?; .name == "breaking")) | .number')" || return 1
+    [ -z "$out" ] || all+="$out"$'\n'
+  done <<< "$shas"
+  printf '%s' "$all" | sort -un
 }
 
 [ -n "$last" ] || { echo "breaking-guard: no previous tag, first release $version allowed"; exit 0; }
