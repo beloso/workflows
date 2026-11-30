@@ -161,11 +161,6 @@ jobs:
   # Aggregate job: the one required check. Keep the name `self-test` and list every
   # case job in `needs`. A skipped case (wrapper cases on PRs) is accepted; anything
   # failed, cancelled or missing is not.
-  # Add case jobs above this line.
-
-  # Aggregate job: the one required check. Keep the name `self-test` and list every
-  # case job in `needs`. A skipped case (wrapper cases on PRs) is accepted; anything
-  # failed, cancelled or missing is not.
   self-test:
     if: always()
     needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail]
