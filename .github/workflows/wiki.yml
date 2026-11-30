@@ -1,0 +1,29 @@
+name: wiki
+
+# Guards this repo's own wiki with the local wiki-check action (this repo is wiki-check, so
+# it does not call the released workflow).
+on:
+  pull_request:
+    paths:
+      - "docs/wiki/**"
+      - ".github/actions/wiki-check/**"
+      - ".github/workflows/wiki.yml"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  wiki:
+    name: wiki
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/wiki-check
