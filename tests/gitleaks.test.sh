@@ -89,6 +89,10 @@ run_env "$work/hist" GITLEAKS_EVENT_NAME=push "GITLEAKS_PUSH_BEFORE=$zero" "GITL
 grep -q "new branch" "$work/summary.md" || { echo "  FAIL new-branch fallback not announced"; fail=1; }
 run_env "$work/hist" GITLEAKS_SCOPE=range GITLEAKS_EVENT_NAME=schedule; check "range without a range is a scan error" 2 $?
 : >"$work/summary.md"
+gone="1111111111111111111111111111111111111111"
+run_env "$work/hist" GITLEAKS_EVENT_NAME=push "GITLEAKS_PUSH_BEFORE=$gone" "GITLEAKS_PUSH_AFTER=$hh"; check "force push (before not in repo) falls back to full" 1 $?
+grep -q "not in this checkout" "$work/summary.md" || { echo "  FAIL force-push fallback not announced"; fail=1; }
+: >"$work/summary.md"
 run_env "$work/hist" GITLEAKS_SCOPE=bogus "GITLEAKS_BASE=$hb" "GITLEAKS_HEAD=$hh"; check "unknown scope fails" 2 $?
 grep -q "unknown scope 'bogus'" "$work/out.log" "$work/summary.md" || { echo "  FAIL unknown scope message"; fail=1; }
 run_env "$work/hist" GITLEAKS_SCOPE=full "GITLEAKS_BASE=$zero" "GITLEAKS_HEAD=$hh"; check "full does not need a valid range" 1 $?

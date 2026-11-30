@@ -35,7 +35,7 @@ With `scope: auto` the event decides:
 | --- | --- |
 | `pull_request` | `base..head` of the PR |
 | `push` | `before..after` |
-| `push` creating a branch (all-zero `before`) | the full history (no base exists) |
+| `push` creating a branch (all-zero `before`), or whose `before` commit is not in the checkout (force push) | the full history (no base exists), with a note in the summary |
 | `schedule`, `workflow_dispatch`, others | the full history |
 
 `full` always scans everything. A shallow checkout (no `fetch-depth: 0`) is a scan error in every mode, since commits would be missing; `range` needs `base` and `head` (action) or a `pull_request`/`push` event, else it is a scan error. An unreachable range is a scan error too, never a silent pass.

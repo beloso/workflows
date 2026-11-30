@@ -98,6 +98,13 @@ resolve_scope() {
           SCOPE_NOTE="the push created a new branch (all-zero before), so there is no base: scanning the full history"
           return 0
         fi
+        # A force push leaves `before` out of the repo (no longer reachable from any ref):
+        # no base to diff against, so scan everything rather than fail for good.
+        if [ -n "$SCOPE_BASE" ] && ! git -C "${GITLEAKS_REPO_PATH:-.}" cat-file -e "${SCOPE_BASE}^{commit}" 2>/dev/null; then
+          SCOPE_MODE=full
+          SCOPE_NOTE="the push's before commit ${SCOPE_BASE} is not in this checkout (force push?), so there is no base: scanning the full history"
+          return 0
+        fi
         ;;
     esac
   fi
