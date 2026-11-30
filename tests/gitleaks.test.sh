@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Tests for .github/actions/gitleaks/gitleaks.sh over generated fixture repos.
 # Needs a gitleaks binary: GITLEAKS_TEST_BIN (test-only), else the one on PATH.
+# Each run_main/run_env call sets its inputs inside a subshell on purpose.
+# shellcheck disable=SC2030,SC2031
 set -uo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,7 +38,7 @@ run_env() {
     unset GITLEAKS_BASE GITLEAKS_HEAD GITLEAKS_SCOPE GITLEAKS_EVENT_NAME GITLEAKS_PR_BASE \
       GITLEAKS_PR_HEAD GITLEAKS_PUSH_BEFORE GITLEAKS_PUSH_AFTER GITLEAKS_CONFIG_PATH GITLEAKS_BASELINE_PATH
     export GITLEAKS_REPO_PATH="$repo" GITHUB_STEP_SUMMARY="$work/summary.md"
-    export "$@"
+    for kv in "$@"; do export "${kv?}"; done
     main
   ) >"$work/out.log" 2>&1
 }
