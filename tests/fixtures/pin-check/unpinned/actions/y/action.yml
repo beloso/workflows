@@ -1,0 +1,8 @@
+name: y
+description: y
+runs:
+  using: composite
+  steps:
+    - uses: docker://alpine:3.20
+    - uses: actions/checkout@abc1234
+    - uses: someorg/some-action
