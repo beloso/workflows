@@ -7,7 +7,8 @@ Reusable GitHub Actions workflows, composite actions and caller templates, share
 | Name | Purpose | Permissions | Docs |
 | --- | --- | --- | --- |
 | `actions-lint` (workflow, action) | `actionlint` (sha256-verified) then `pin-check` | `contents: read` | [docs/actions-lint.md](docs/actions-lint.md) |
-| `gitleaks` (workflow, action) | Scan a range or the full history for secrets (gitleaks, sha256-verified), redacted JSON report, optional SARIF | `contents: read` (`security-events: write` for SARIF) | [docs/gitleaks.md](docs/gitleaks.md) |
+| `gitleaks` (workflow, action) | Scan a range or the full history for secrets (gitleaks, sha256-verified), redacted JSON report | `contents: read` | [docs/gitleaks.md](docs/gitleaks.md) |
+| `gitleaks-sarif` (workflow) | Scan with gitleaks and upload the findings to code scanning (SARIF); separate from `gitleaks` so its callers need not grant write permissions | `contents: read`, `security-events: write`, `actions: read` | [docs/gitleaks.md](docs/gitleaks.md#sarif-upload-gitleaks-sarifyml) |
 | `pin-check` (action) | Fail on third-party `uses:` not pinned to a full SHA | `contents: read` | [docs/pin-check.md](docs/pin-check.md) |
 | `wiki-check` (workflow, action) | Check `docs/wiki/` links, capability coverage, size and drift | `contents: read` | [docs/wiki-check.md](docs/wiki-check.md) |
 

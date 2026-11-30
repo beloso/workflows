@@ -2,7 +2,8 @@
 
 Scans a commit range or the full history for secrets with a pinned, sha256-verified gitleaks (v8.30.1, linux x64 and arm64, chosen by `runner.arch`). Ships as a composite action and a reusable workflow wrapping it ([#11](https://github.com/beloso/workflows/issues/11), [#14](https://github.com/beloso/workflows/issues/14), [#15](https://github.com/beloso/workflows/issues/15)). Linux runners only; there is no version input, a gitleaks bump is a minor release.
 
-- Workflow: `beloso/workflows/.github/workflows/gitleaks.yml@v1` (checks out with full history, scans, uploads a JSON report, optionally uploads SARIF).
+- Workflow: `beloso/workflows/.github/workflows/gitleaks.yml@v1` (checks out with full history, scans, uploads a JSON report).
+- Workflow `beloso/workflows/.github/workflows/gitleaks-sarif.yml@v1`: uploads findings to code scanning, see [SARIF upload](#sarif-upload-gitleaks-sarifyml).
 - Action: `beloso/workflows/.github/actions/gitleaks@v1` (for callers that run their own checkout; the checkout needs `fetch-depth: 0`).
 
 ## Inputs
@@ -14,7 +15,6 @@ Workflow (`workflow_call`):
 | `scope` | `auto` | `auto`, `range` or `full` (see below). |
 | `config-path` | empty | A gitleaks config (`--config`). Empty: `.gitleaks.toml` at the repo root if present, else gitleaks defaults. |
 | `baseline-path` | empty | A gitleaks JSON report; the findings in it are ignored. |
-| `sarif-upload` | `false` | Also upload SARIF to code scanning (needs `security-events: write`). |
 
 The action takes `scope`, `config-path` and `baseline-path` too, plus:
 
@@ -60,7 +60,7 @@ The workflow uploads the redacted JSON report as artifact `gitleaks-report` (7 d
 
 ## Permissions
 
-The workflow's `gitleaks` job needs `contents: read`. The `sarif` job runs only with `sarif-upload: true` (also after leaks failed the scan) and declares `security-events: write`, `actions: read` and `contents: read` (the last two for private repos). Permissions cannot be conditional, so a reusable workflow can only be granted what its caller grants: set `permissions: contents: read` at the top of your workflow and, when you enable SARIF, add `security-events: write` and `actions: read` to the calling job. If GitHub refuses to start the run for a permissions mismatch while `sarif-upload` is off, grant them there too. SARIF upload does not work for PRs from forks (their token is read-only), so use `sarif-upload` on `push` and `schedule` only.
+`gitleaks.yml` has one job, `gitleaks`, and needs only `contents: read`. SARIF upload is a separate workflow (below) so that callers who do not want code scanning never have to grant `security-events: write`.
 
 ## Caller snippet (workflow)
 
@@ -82,18 +82,24 @@ jobs:
     uses: beloso/workflows/.github/workflows/gitleaks.yml@v1
 ```
 
-With SARIF on pushes and the weekly scan, give the calling job more:
+## SARIF upload (`gitleaks-sarif.yml`)
+
+`beloso/workflows/.github/workflows/gitleaks-sarif.yml@v1` scans and uploads a SARIF report to code scanning under category `gitleaks`. It is separate from `gitleaks.yml` because GitHub validates the permissions of every job in a called workflow at startup, even skipped ones: a `sarif` job needing `security-events: write` inside `gitleaks.yml` made callers granting only `contents: read` fail with `startup_failure` ([#14](https://github.com/beloso/workflows/issues/14), addendum).
+
+- Inputs: `scope`, `config-path`, `baseline-path`, same meaning and defaults as above. No secrets, no outputs.
+- One job, `sarif`, with `contents: read`, `security-events: write` and `actions: read` (the last two for private repos). The caller must grant all three.
+- The scan step is `continue-on-error`: leaks do not fail this workflow, the pass/fail check is `gitleaks.yml`'s job. Findings are uploaded also when the scan found leaks.
+- SARIF upload does not work for PRs from forks (their token is read-only), so call it on `push` and `schedule` only.
 
 ```yaml
 jobs:
-  gitleaks:
+  gitleaks-sarif:
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       security-events: write
       actions: read
-    uses: beloso/workflows/.github/workflows/gitleaks.yml@v1
-    with:
-      sarif-upload: ${{ github.event_name != 'pull_request' }}
+    uses: beloso/workflows/.github/workflows/gitleaks-sarif.yml@v1
 ```
 
 ## Caller snippet (action)
@@ -116,5 +122,5 @@ This repo scans itself this way (`.github/workflows/secrets.yml`), by local path
 
 ## Breaking-change notes
 
-- The job names `gitleaks` and `sarif` are part of the interface (callers may require the checks); renaming them needs a new major. So does removing or renaming an input, widening `permissions`, or the artifact name `gitleaks-report`.
+- The job names `gitleaks` (in `gitleaks.yml`) and `sarif` (in `gitleaks-sarif.yml`) are part of the interface (callers may require the checks); renaming them needs a new major. So does removing or renaming an input, widening `permissions`, or the artifact name `gitleaks-report`.
 - A gitleaks bump can add findings: it ships as a minor only when it adds none on this repo's own history, otherwise as a major.

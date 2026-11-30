@@ -6,6 +6,7 @@
 
 - Pin third-party actions by full commit SHA with a version comment, e.g. `uses: actions/checkout@<sha> # v7.0.1` ([#16](https://github.com/beloso/workflows/issues/16)).
 - Declare least-privilege `permissions` on every job (default `contents: read`); callers' templates set `permissions: contents: read` at the top ([#16](https://github.com/beloso/workflows/issues/16), [#14](https://github.com/beloso/workflows/issues/14)).
+- A reusable workflow never contains a job that needs more permissions than its documented caller grant: GitHub checks every job's permissions at startup, even skipped ones. Put the extra-permission job in its own workflow ([#14](https://github.com/beloso/workflows/issues/14), addendum).
 - Pass untrusted input (PR titles, inputs, branch names) through `env:`, never `${{ }}` inside `run:` ([#16](https://github.com/beloso/workflows/issues/16)).
 - Declare any future secret by name under `on.workflow_call.secrets` ([#14](https://github.com/beloso/workflows/issues/14)).
 - Give every new behaviour a passing and a must-fail fixture in `self-test` ([#16](https://github.com/beloso/workflows/issues/16)).
