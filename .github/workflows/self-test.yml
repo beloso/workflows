@@ -156,6 +156,96 @@ jobs:
             exit 1
           fi
 
+  gitleaks-clean:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build clean fixture repo
+        id: repo
+        run: |
+          read -r base head < <(bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/clean" clean)
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "head=$head" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/gitleaks
+        with:
+          base: ${{ steps.repo.outputs.base }}
+          head: ${{ steps.repo.outputs.head }}
+          path: ${{ runner.temp }}/clean
+
+  gitleaks-leak:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build leaking fixture repo
+        id: repo
+        run: |
+          read -r base head < <(bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/leak" leak)
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "head=$head" >>"$GITHUB_OUTPUT"
+      - id: case
+        continue-on-error: true
+        uses: ./.github/actions/gitleaks
+        with:
+          base: ${{ steps.repo.outputs.base }}
+          head: ${{ steps.repo.outputs.head }}
+          path: ${{ runner.temp }}/leak
+      - name: Assert the case failed
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::expected the leak case to fail, outcome was '$OUTCOME'"
+            exit 1
+          fi
+
+  gitleaks-tamper:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build clean fixture repo
+        id: repo
+        run: |
+          read -r base head < <(bash tests/fixtures/gitleaks/make-repo.sh "$RUNNER_TEMP/clean" clean)
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "head=$head" >>"$GITHUB_OUTPUT"
+      # The tamper case sources the action script and swaps its expected hash for a wrong
+      # one (the function seam), then runs it against the real download.
+      - id: case
+        continue-on-error: true
+        env:
+          GITLEAKS_BASE: ${{ steps.repo.outputs.base }}
+          GITLEAKS_HEAD: ${{ steps.repo.outputs.head }}
+          GITLEAKS_REPO_PATH: ${{ runner.temp }}/clean
+          RUNNER_ARCH_NAME: ${{ runner.arch }}
+        run: |
+          source .github/actions/gitleaks/gitleaks.sh
+          expected_sha256() { echo 0000000000000000000000000000000000000000000000000000000000000000; }
+          main
+          rc=$?
+          echo "rc=$rc" >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Assert it failed on the checksum, before scanning
+        env:
+          OUTCOME: ${{ steps.case.outcome }}
+          RC: ${{ steps.case.outputs.rc }}
+        run: |
+          if [ "$OUTCOME" != "failure" ] || [ "$RC" != "3" ]; then
+            echo "::error::expected a checksum failure (rc 3), got outcome '$OUTCOME', rc '$RC'"
+            exit 1
+          fi
+
   actions-lint-pass:
     runs-on: ubuntu-latest
     permissions:
@@ -206,7 +296,7 @@ jobs:
   # failed, cancelled or missing is not.
   self-test:
     if: always()
-    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper]
+    needs: [scripts, wiki-check-pass, wiki-check-fail-broken-link, pin-check-pass, pin-check-fail, gitleaks-clean, gitleaks-leak, gitleaks-tamper, actions-lint-pass, actions-lint-fail-unpinned, actions-lint-wrapper]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
