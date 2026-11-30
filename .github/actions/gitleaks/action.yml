@@ -1,0 +1,27 @@
+name: gitleaks
+description: >-
+  Scan a commit range for secrets with a pinned, checksum-verified gitleaks CLI
+  (linux x64/arm64). Fails on leaks (exit 2) and on scan errors, and says which in
+  the step summary. Secret values are always redacted.
+inputs:
+  base:
+    description: "Start of the range (exclusive), a commit SHA or ref. The checkout must contain it (fetch-depth 0)."
+    required: true
+  head:
+    description: "End of the range (inclusive), a commit SHA or ref."
+    required: true
+  path:
+    description: Path of the git repository to scan, relative to the workspace.
+    required: false
+    default: "."
+runs:
+  using: composite
+  steps:
+    - name: Scan ${{ inputs.base }}..${{ inputs.head }} with gitleaks
+      shell: bash
+      env:
+        GITLEAKS_BASE: ${{ inputs.base }}
+        GITLEAKS_HEAD: ${{ inputs.head }}
+        GITLEAKS_REPO_PATH: ${{ inputs.path }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      run: bash "$GITHUB_ACTION_PATH/gitleaks.sh"
