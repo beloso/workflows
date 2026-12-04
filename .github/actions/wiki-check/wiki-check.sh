@@ -37,7 +37,7 @@ fi
 broken=$(while IFS= read -r page; do
   dir=$(dirname "$page")
   grep -oE '\]\([^)]+\)' "$page" | sed -E 's/^\]\(//; s/\)$//; s/[[:space:]]+"[^"]*"$//' | while IFS= read -r target; do
-    case $target in http://*|https://*|mailto:*|\#*) continue ;; esac
+    case $target in (http://*|https://*|mailto:*|\#*) continue ;; esac
     path=${target%%#*}
     [ -z "$path" ] && continue
     [ -e "$dir/$path" ] || echo "$page -> $target"
