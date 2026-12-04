@@ -43,4 +43,4 @@ Scripts live in `.github/scripts/release/` and `scripts/release.sh`, and are tes
 
 ## Contributing
 
-Rules for humans and agents are in [AGENTS.md](AGENTS.md). Tests: `bash tests/run.sh` locally; the `self-test` workflow runs in CI (fixture layout in [tests/fixtures/README.md](tests/fixtures/README.md)).
+Rules for humans and agents are in [AGENTS.md](AGENTS.md). Tests: `bash tests/run.sh` locally, and `tests/run-linux.sh` to run them as CI does, in an Ubuntu container (needs Docker); the `self-test` workflow runs in CI (fixture layout in [tests/fixtures/README.md](tests/fixtures/README.md)).
