@@ -41,7 +41,7 @@ jobs:
       - name: Prepare the report directory
         run: mkdir -p "$RUNNER_TEMP/gitleaks-reports"
       - name: Scan (JSON report)
-        uses: beloso/workflows/.github/actions/gitleaks@main
+        uses: beloso/workflows/.github/actions/gitleaks@v1.0.0
         with:
           scope: ${{ inputs.scope }}
           config-path: ${{ inputs.config-path }}

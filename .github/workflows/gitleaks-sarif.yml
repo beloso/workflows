@@ -48,7 +48,7 @@ jobs:
       # The pass/fail check is gitleaks.yml's job; this workflow only uploads findings.
       - name: Scan (SARIF report)
         continue-on-error: true
-        uses: beloso/workflows/.github/actions/gitleaks@main
+        uses: beloso/workflows/.github/actions/gitleaks@v1.0.0
         with:
           scope: ${{ inputs.scope }}
           config-path: ${{ inputs.config-path }}

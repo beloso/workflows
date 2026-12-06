@@ -31,7 +31,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: beloso/workflows/.github/actions/wiki-check@main
+      - uses: beloso/workflows/.github/actions/wiki-check@v1.0.0
         with:
           base: ${{ inputs.base || (github.base_ref && format('origin/{0}', github.base_ref)) || '' }}
           path: ${{ inputs.path }}
